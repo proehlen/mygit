@@ -295,6 +295,54 @@ def test_jk_and_arrows_navigate_lists(repo_path, config_env):
     run(main())
 
 
+def test_branches_first_startup_shows_branch_vs_default_diff(repo_path, config_env):
+    (repo_path / "mygit.toml").write_text('first_panel = "branches"\n')
+    git(repo_path, "checkout", "-q", "feature")  # current != default (main)
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            title = app.query_one("#diffpanel").border_title
+            assert title == "Diff (4): main...HEAD", title
+            diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
+            assert "f.txt" in diff_text  # feature's change vs main
+            # focusing the commits panel switches back to the latest commit diff
+            await pilot.press("3")
+            await pilot.pause()
+            latest = app.repo.commits()[0]
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {latest.short}"
+
+    run(main())
+
+
+def test_branches_first_on_default_branch_shows_commit_diff(repo_path, config_env):
+    (repo_path / "mygit.toml").write_text('first_panel = "branches"\n')
+    # still on main == default branch
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            latest = app.repo.commits()[0]
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {latest.short}"
+
+    run(main())
+
+
+def test_default_order_startup_shows_commit_diff(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")  # off default, but files-first
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            latest = app.repo.commits()[0]
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {latest.short}"
+
+    run(main())
+
+
 def test_default_order_files_first(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

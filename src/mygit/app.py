@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from textual import on
+from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -43,13 +43,25 @@ HELP_TEXT = """\
   A           abort an in-progress merge
 
 [bold]Commits panel (3)[/bold]
-  navigating (arrows/j/k/enter) live-updates the Diff panel with the
-              selected commit's diff against its parent
+  focusing/navigating (arrows/j/k/enter) live-updates the Diff panel with
+              the selected commit's diff against its parent
   d           diff selected commit vs current branch
+
+On startup, branches-first projects (first_panel = "branches" in mygit.toml)
+show the current-vs-default branch diff instead of the latest commit diff.
 
 [bold]Diff panel (4)[/bold]
   arrows/j/k  scroll
 """
+
+
+class CommitsList(ListView):
+    """Commit list that shows the highlighted commit's diff when focused."""
+
+    def _on_focus(self, event: events.Focus) -> None:
+        show = getattr(self.app, "_show_highlighted_commit", None)
+        if show is not None:
+            show()
 
 
 class Panel(Vertical):
@@ -163,13 +175,14 @@ class MygitApp(App[None]):
             order.insert(0, first)
         self.panel_order = order
         self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
+        self._startup_branch_diff = False
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
         children = {
             "files": ListView(id="files"),
             "branches": ListView(id="branches"),
-            "commits": ListView(id="commits"),
+            "commits": CommitsList(id="commits"),
         }
         return Panel(self.PANEL_NAMES[panel_id], children[panel_id], f"{panel_id}panel")
 
@@ -199,8 +212,20 @@ class MygitApp(App[None]):
         project_cfg = project_config_path(self.repo.root)
         if os.path.exists(project_cfg):
             self._log(f"project config: {project_cfg}")
+        self._startup_branch_diff = (
+            self.panel_order[0] == "branches"
+            and self.repo.current_branch != self.default_branch
+            and self.repo.branch_exists(self.default_branch)
+        )
         self.refresh_all()
+        self._startup_diff()
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
+
+    def _startup_diff(self) -> None:
+        """Branches-first projects start on the current-vs-default branch diff."""
+        if self._startup_branch_diff:
+            text = self.repo.diff_current_vs_default(self.default_branch)
+            self._show_diff(f"{self.default_branch}...HEAD", text)
 
     # ---------------------------------------------------------------- helpers
     def _panel(self) -> str | None:
@@ -352,9 +377,16 @@ class MygitApp(App[None]):
     def _on_highlighted(self, event: ListView.Highlighted) -> None:
         # moving through the commit list live-updates the diff panel (lazygit-style)
         if event.list_view.id == "commits":
+            if self._startup_branch_diff and self._panel() != "commits":
+                return  # startup highlight echo; keep the branch-vs-default diff
             commit = getattr(event.item, "commit", None)
             if commit is not None:
                 self._show_commit(commit)
+
+    def _show_highlighted_commit(self) -> None:
+        commit = getattr(self._selected("commits"), "commit", None)
+        if commit is not None:
+            self._show_commit(commit)
 
     # ---- files panel ------------------------------------------------------
     def action_files_toggle(self) -> None:
