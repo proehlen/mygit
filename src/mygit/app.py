@@ -36,7 +36,8 @@ HELP_TEXT = """\
 
 [bold]Branches panel (2)[/bold]
   enter       switch to selected branch
-  n           create new branch (prompts for name and start point)
+  n           create new branch (start point prefilled with the selected
+              branch; switches to it unless switch_on_create=false)
   m           merge selected branch into the current branch (--no-ff if
               merge_no_ff is set, i.e. always create a merge commit)
   d           delete selected branch (git branch -d; fails if unmerged)
@@ -546,6 +547,8 @@ class MygitApp(App[None]):
     def action_branch_new(self) -> None:
         if self._panel() != "branches":
             return
+        selected = getattr(self._selected("branches"), "branch", None)
+        base_default = selected.name if selected is not None else "HEAD"
 
         def after_base(base: str | None, name: str) -> None:
             if base is None:
@@ -554,6 +557,9 @@ class MygitApp(App[None]):
             try:
                 self.repo.create_branch(name, base)
                 self._log(f"created branch {name} at {base}", "green")
+                if self.config.get("switch_on_create", True):
+                    self.repo.checkout(name)
+                    self._log(f"switched to branch {name}", "green")
             except GitError as exc:
                 self._log(f"could not create branch: {exc}", "red")
             self.refresh_all()
@@ -564,7 +570,7 @@ class MygitApp(App[None]):
             name = name.strip()
             self._prompt(
                 "Start point (branch, commit, ...; empty = HEAD)",
-                "",
+                base_default,  # prefilled with the selected branch
                 lambda base: after_base(base, name),
             )
 

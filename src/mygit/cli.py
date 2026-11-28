@@ -12,6 +12,7 @@ from .config import (
     set_default_branch,
     set_diff_colors,
     set_merge_no_ff,
+    set_switch_on_create,
 )
 from .git import GitError
 
@@ -41,6 +42,13 @@ def main(argv: list[str] | None = None) -> int:
         help="set user-level merge_no_ff: 'true' always creates a merge commit "
         "instead of fast-forwarding, and exit",
     )
+    parser.add_argument(
+        "--set-switch-on-create",
+        choices=("true", "false"),
+        metavar="BOOL",
+        help="set user-level switch_on_create: 'true' (default) switches to a "
+        "newly created branch immediately, and exit",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -61,6 +69,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.set_merge_no_ff:
         set_merge_no_ff(args.set_merge_no_ff == "true")
         print(f"merge_no_ff set to {args.set_merge_no_ff == 'true'}")
+        return 0
+
+    if args.set_switch_on_create:
+        set_switch_on_create(args.set_switch_on_create == "true")
+        print(f"switch_on_create set to {args.set_switch_on_create == 'true'}")
         return 0
 
     from .app import MygitApp

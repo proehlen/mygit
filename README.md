@@ -34,7 +34,7 @@ Run the tests with `uv run pytest`.
 | `c` | Files | commit staged changes |
 | `enter` | Files | diff file vs HEAD |
 | `enter` | Branches | switch to branch |
-| `n` | Branches | create branch (prompts for name and start point) |
+| `n` | Branches | create branch (start point prefilled with selected branch; switches to it unless `switch_on_create=false`) |
 | `m` | Branches | merge selected branch into current branch |
 | `enter` / arrows / `j` `k` | Branches | live-updates Diff with selected branch vs default branch (blank if default selected) |
 | `d` | Branches | delete selected branch (`git branch -d`; fails if unmerged) |
@@ -86,6 +86,16 @@ uv run mygit --set-merge-no-ff true     # writes "merge_no_ff": true to the user
 ```
 
 This can also be set per project via `merge_no_ff = true` in `mygit.toml`.
+
+## Creating branches
+
+`n` in the Branches panel prefills the start point with the currently selected
+branch. By default mygit then switches to the new branch (the `git switch -c`
+pattern). To create without switching:
+
+```sh
+uv run mygit --set-switch-on-create false   # user-level config only
+```
 
 ## Project configuration
 

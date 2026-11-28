@@ -85,9 +85,42 @@ def test_create_branch_via_prompt(repo_path, config_env):
             await pilot.press(*"topic")
             await pilot.press("enter")  # submit name
             await pilot.pause()
-            await pilot.press("enter")  # submit empty base -> HEAD
+            # start point is prefilled with the selected branch ("feature")
+            from textual.widgets import Input
+
+            assert app.screen.query_one("#prompt-input", Input).value == "feature"
+            await pilot.press("enter")  # accept prefilled base
             await pilot.pause()
             assert "topic" in git(repo_path, "branch", "--list").stdout
+            # created from the selected branch and switched to (default)
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "topic"
+            assert git(repo_path, "rev-parse", "topic").stdout.strip() == git(
+                repo_path, "rev-parse", "feature"
+            ).stdout.strip()
+
+    run(main())
+
+
+def test_create_branch_no_switch_when_disabled(repo_path, tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
+    from mygit.config import set_switch_on_create
+
+    set_switch_on_create(False)
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("n")
+            await pilot.pause()
+            await pilot.press(*"topic")
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert "topic" in git(repo_path, "branch", "--list").stdout
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
 
     run(main())
 

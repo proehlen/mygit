@@ -18,6 +18,8 @@ Known keys:
   per-machine preference.
 - ``merge_no_ff`` (bool, default ``false``) — always create a merge commit
   (two parents) when merging instead of fast-forwarding when possible.
+- ``switch_on_create`` (bool, default ``true``) — after creating a branch via
+  `n`, switch to it immediately (like `git switch -c`). User-level only.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ DEFAULTS = {
     "first_panel": "files",
     "diff_colors": "theme",
     "merge_no_ff": False,
+    "switch_on_create": True,
 }
 
 
@@ -79,8 +82,9 @@ def load_config() -> dict:
         pass
     if cfg.get("diff_colors") not in DIFF_COLOR_MODES:
         cfg["diff_colors"] = "theme"
-    if "merge_no_ff" in cfg:
-        cfg["merge_no_ff"] = _as_bool(cfg["merge_no_ff"])
+    for bool_key in ("merge_no_ff", "switch_on_create"):
+        if bool_key in cfg:
+            cfg[bool_key] = _as_bool(cfg[bool_key])
     return cfg
 
 
@@ -115,6 +119,16 @@ def get_merge_no_ff() -> bool:
 def set_merge_no_ff(enabled: bool) -> None:
     cfg = load_config()
     cfg["merge_no_ff"] = bool(enabled)
+    save_config(cfg)
+
+
+def get_switch_on_create() -> bool:
+    return _as_bool(load_config().get("switch_on_create", True))
+
+
+def set_switch_on_create(enabled: bool) -> None:
+    cfg = load_config()
+    cfg["switch_on_create"] = bool(enabled)
     save_config(cfg)
 
 

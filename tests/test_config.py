@@ -92,3 +92,14 @@ def test_merge_no_ff_user_and_project(tmp_path, monkeypatch):
     assert config.load_effective_config(str(tmp_path))["merge_no_ff"] is False
     (tmp_path / "mygit.toml").write_text("merge_no_ff = true\n")
     assert config.load_effective_config(str(tmp_path))["merge_no_ff"] is True
+
+
+def test_switch_on_create_user_level_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    assert config.get_switch_on_create() is True  # default: switch after create
+    config.set_switch_on_create(False)
+    assert config.get_switch_on_create() is False
+    # project mygit.toml must NOT override it (user-level only)
+    (tmp_path / "mygit.toml").write_text("switch_on_create = true\n")
+    assert config.load_project_config(str(tmp_path)) == {}
+    assert config.load_effective_config(str(tmp_path))["switch_on_create"] is False
