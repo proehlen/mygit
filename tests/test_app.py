@@ -154,6 +154,49 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
     run(main())
 
 
+def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "f.txt", "more\n", "unmerged work")  # feature now unmerged
+    git(repo_path, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            branches = app.query_one("#branches", ListView)
+
+            def selected():
+                return branches.highlighted_child.branch.name
+
+            # switching branches keeps the selection on the branch we switched to
+            await pilot.press("2")
+            branches.index = 1  # main
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+            assert selected() == "main"
+
+            # failed safe-delete (unmerged) keeps the selection on that branch
+            branches.index = 0  # feature
+            await pilot.pause()
+            assert selected() == "feature"
+            await pilot.press("d")
+            await pilot.pause()
+            assert "feature" in git(repo_path, "branch", "--list").stdout
+            assert selected() == "feature"
+
+            # after a successful force delete, fall back to the current branch
+            await pilot.press("D")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            assert "feature" not in git(repo_path, "branch", "--list").stdout
+            assert selected() == "main"
+
+    run(main())
+
+
 def test_delete_branch_safe_and_force(repo_path, config_env):
     git(repo_path, "checkout", "-q", "feature")
     commit_file(repo_path, "f.txt", "more\n", "more feature work")  # feature now unmerged

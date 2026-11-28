@@ -362,6 +362,8 @@ class MygitApp(App[None]):
 
     def _refresh_branches(self) -> None:
         lv = self.query_one("#branches", ListView)
+        prev = getattr(lv.highlighted_child, "branch", None)
+        prev_name = prev.name if prev is not None else None
         lv.remove_children()
         for b in self.repo.branches():
             marker = "*" if b.current else " "
@@ -371,7 +373,18 @@ class MygitApp(App[None]):
             item.row_text = f"{marker} {b.name}{suffix}"
             lv.append(item)
         if lv.children:
-            lv.index = 0
+            # retain the selection across refreshes: keep the previously selected
+            # branch; if it no longer exists (e.g. just deleted), fall back to the
+            # current branch; on the initial build, select the first row
+            names = [getattr(i, "branch", None) and i.branch.name for i in lv.children]
+            if prev_name is None:
+                lv.index = 0
+            elif prev_name in names:
+                lv.index = names.index(prev_name)
+            elif self.repo.current_branch in names:
+                lv.index = names.index(self.repo.current_branch)
+            else:
+                lv.index = 0
 
     def _refresh_commits(self) -> None:
         lv = self.query_one("#commits", ListView)
