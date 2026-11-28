@@ -34,8 +34,11 @@ class Commit:
 
 
 class GitRepo:
-    def __init__(self, path: str):
+    def __init__(self, path: str, color: bool = False):
         self.path = os.path.abspath(path)
+        # when True, git is invoked with -c color.ui=always so diff/show output
+        # carries the machine's git color config as ANSI escapes
+        self.color = color
         if not self.is_repo:
             raise GitError(f"not a git repository: {self.path}")
 
@@ -52,11 +55,11 @@ class GitRepo:
         )
 
     def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-        proc = subprocess.run(
-            ["git", "-C", self.path, *args],
-            capture_output=True,
-            text=True,
-        )
+        argv = ["git", "-C", self.path]
+        if self.color:
+            argv += ["-c", "color.ui=always"]
+        argv += list(args)
+        proc = subprocess.run(argv, capture_output=True, text=True)
         if check and proc.returncode != 0:
             raise GitError(proc.stderr.strip() or proc.stdout.strip() or "git error")
         return proc
@@ -182,7 +185,8 @@ class GitRepo:
 
     def diff_commit(self, sha: str) -> str:
         """Commit message plus the diff against its parent(s)."""
-        proc = self._run("show", "--no-color", sha, check=False)
+        color_flag = "--color=always" if self.color else "--no-color"
+        proc = self._run("show", color_flag, sha, check=False)
         return proc.stdout if proc.returncode == 0 else proc.stderr
 
     def diff_commit_vs_head(self, sha: str) -> str:

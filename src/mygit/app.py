@@ -11,6 +11,7 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
 import os
 
+from rich.ansi import AnsiDecoder
 from rich.syntax import Syntax
 from rich.text import Text
 
@@ -177,6 +178,8 @@ class MygitApp(App[None]):
         super().__init__()
         self.repo = GitRepo(repo_path)
         self.config = load_effective_config(self.repo.root)
+        # "git" mode: diffs are rendered with the machine's git color config
+        self.repo.color = self.config["diff_colors"] == "git"
         self.default_branch = self.config["default_branch"]
         order = list(self.DEFAULT_PANEL_ORDER)
         first = self.config.get("first_panel", "files")
@@ -260,7 +263,10 @@ class MygitApp(App[None]):
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         if text.strip():
-            diff.write(Syntax(text, "diff", word_wrap=True))
+            if self.repo.color:
+                diff.write(AnsiDecoder().decode(text))  # git's own ANSI colors
+            else:
+                diff.write(Syntax(text, "diff", word_wrap=True))
         else:
             diff.write(Text("(no changes)", style="dim"))
         diff.scroll_home(animate=False)

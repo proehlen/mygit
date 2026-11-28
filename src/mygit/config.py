@@ -12,6 +12,10 @@ Known keys:
 - ``default_branch`` (str, default ``"main"``) — the GitHub-style default branch
 - ``first_panel`` (str, default ``"files"``) — panel focused on startup and
   bound to the ``1`` key; one of ``files``, ``branches``, ``commits``, ``diff``
+- ``diff_colors`` (str, default ``"theme"``) — ``"theme"`` colors diffs via the
+  Textual/Rich syntax theme, ``"git"`` uses the machine's git color config.
+  User-level only: ``mygit.toml`` may NOT set this, since colors are a
+  per-machine preference.
 """
 
 from __future__ import annotations
@@ -24,9 +28,15 @@ DEFAULT_BRANCH = "main"
 
 PANEL_IDS = ("files", "branches", "commits", "diff")
 
+DIFF_COLOR_MODES = ("theme", "git")
+
 PROJECT_CONFIG_NAME = "mygit.toml"
 
-DEFAULTS = {"default_branch": DEFAULT_BRANCH, "first_panel": "files"}
+# keys a project-level mygit.toml is allowed to override (user-level only keys
+# like diff_colors are deliberately excluded)
+PROJECT_KEYS = ("default_branch", "first_panel")
+
+DEFAULTS = {"default_branch": DEFAULT_BRANCH, "first_panel": "files", "diff_colors": "theme"}
 
 
 def config_dir() -> str:
@@ -54,6 +64,8 @@ def load_config() -> dict:
             cfg.update({k: v for k, v in data.items() if k in DEFAULTS})
     except (OSError, json.JSONDecodeError):
         pass
+    if cfg.get("diff_colors") not in DIFF_COLOR_MODES:
+        cfg["diff_colors"] = "theme"
     return cfg
 
 
@@ -67,6 +79,18 @@ def save_config(cfg: dict) -> None:
 
 def get_default_branch() -> str:
     return str(load_config().get("default_branch") or DEFAULT_BRANCH)
+
+
+def get_diff_colors() -> str:
+    return str(load_config().get("diff_colors") or "theme")
+
+
+def set_diff_colors(mode: str) -> None:
+    if mode not in DIFF_COLOR_MODES:
+        raise ValueError(f"diff_colors must be one of {DIFF_COLOR_MODES}")
+    cfg = load_config()
+    cfg["diff_colors"] = mode
+    save_config(cfg)
 
 
 def set_default_branch(name: str) -> None:
@@ -92,7 +116,7 @@ def load_project_config(repo_root: str) -> dict:
     if not isinstance(data, dict):
         return {}
     cfg: dict = {}
-    for key in DEFAULTS:
+    for key in PROJECT_KEYS:  # user-level-only keys (diff_colors) are not overridable
         value = data.get(key)
         if isinstance(value, str) and value.strip():
             cfg[key] = value.strip()

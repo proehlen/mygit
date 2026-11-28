@@ -108,6 +108,18 @@ def test_merge_conflict_and_abort(repo):
     assert not repo.is_merging()
 
 
+def test_color_flag_emits_ansi(repo):
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    repo.checkout("main")
+    plain = GitRepo(repo.path, color=False)
+    colored = GitRepo(repo.path, color=True)
+    assert "\x1b[" not in plain.diff_branch_vs_default("feature", "main")
+    assert "\x1b[" in colored.diff_branch_vs_default("feature", "main")
+    assert "\x1b[" in colored.diff_commit(colored.commits()[0].sha)
+
+
 def test_status_staging(repo):
     import os
 

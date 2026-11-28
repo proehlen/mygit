@@ -295,6 +295,28 @@ def test_jk_and_arrows_navigate_lists(repo_path, config_env):
     run(main())
 
 
+def test_git_diff_colors_mode(repo_path, tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
+    from mygit.config import set_diff_colors
+
+    set_diff_colors("git")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.repo.color is True
+            raw = app.repo.diff_branch_vs_default("feature", "main")
+            assert "\x1b[" in raw  # ANSI from the machine's git config
+            await pilot.press("2")
+            await pilot.pause()
+            title = app.query_one("#diffpanel").border_title
+            assert title == "Diff (4): main...feature"
+            assert len(app.query_one("#diff").lines) > 0  # rendered (decoded) content
+
+    run(main())
+
+
 def test_navigating_branches_live_updates_diff(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

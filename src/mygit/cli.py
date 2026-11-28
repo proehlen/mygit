@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from . import __version__
-from .config import get_default_branch, set_default_branch
+from .config import DIFF_COLOR_MODES, get_default_branch, set_default_branch, set_diff_colors
 from .git import GitError
 
 
@@ -21,6 +21,13 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NAME",
         help="set the user-level default branch (e.g. main) and exit",
     )
+    parser.add_argument(
+        "--set-diff-colors",
+        choices=DIFF_COLOR_MODES,
+        metavar="MODE",
+        help="set user-level diff colors: 'theme' (Textual/Rich theme) or "
+        "'git' (this machine's git color config) and exit",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -31,6 +38,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         print(f"default branch set to {get_default_branch()}")
+        return 0
+
+    if args.set_diff_colors:
+        set_diff_colors(args.set_diff_colors)
+        print(f"diff_colors set to {args.set_diff_colors}")
         return 0
 
     from .app import MygitApp

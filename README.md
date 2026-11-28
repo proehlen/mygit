@@ -59,6 +59,22 @@ Set it from the UI with `D` on a branch, or from the shell:
 uv run mygit --set-default-branch main
 ```
 
+## Diff colors
+
+By default diffs are colored by the Textual/Rich syntax theme. To use your
+machine's git color config instead (honoring `color.diff.*`, `color.ui`, etc.),
+opt in at the **user level** (deliberately not settable per project, since
+colors are a per-machine preference):
+
+```sh
+uv run mygit --set-diff-colors git      # or: theme
+```
+
+This writes `"diff_colors": "git"` to `~/.config/mygit/config.json`. In `git`
+mode, git is run with `-c color.ui=always` and its ANSI output is rendered
+directly in the Diff panel. Panel borders and the rest of the UI theme are
+unaffected either way.
+
 ## Project configuration
 
 A project can override the user-level config with a `mygit.toml` file in the

@@ -55,3 +55,28 @@ def test_effective_config_project_overrides_user(tmp_path, monkeypatch):
     eff = config.load_effective_config(str(tmp_path))
     assert eff["first_panel"] == "branches"
     assert eff["default_branch"] == "develop"
+
+
+def test_diff_colors_defaults_to_theme(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    assert config.get_diff_colors() == "theme"
+
+
+def test_set_diff_colors_user_level_only(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(cfg))
+    config.set_diff_colors("git")
+    assert config.get_diff_colors() == "git"
+    # project mygit.toml must NOT be able to override it
+    (tmp_path / "mygit.toml").write_text('diff_colors = "theme"\n')
+    assert config.load_project_config(str(tmp_path)) == {}
+    assert config.load_effective_config(str(tmp_path))["diff_colors"] == "git"
+    with __import__("pytest").raises(ValueError):
+        config.set_diff_colors("neon")
+
+
+def test_invalid_diff_colors_falls_back_to_theme(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text('{"diff_colors": "neon"}')
+    monkeypatch.setenv("MYGIT_CONFIG", str(path))
+    assert config.get_diff_colors() == "theme"
