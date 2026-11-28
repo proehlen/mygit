@@ -117,7 +117,7 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
             diff = app.query_one("#diff")
             content = "\n".join(strip.text for strip in diff.lines)
             assert "f.txt" in content
-            assert app.query_one("#diffpanel").border_title.startswith("Diff (4): HEAD...feature")
+            assert app.query_one("#diffpanel").border_title.startswith("Diff (4): main...feature")
 
     run(main())
 
@@ -291,6 +291,35 @@ def test_jk_and_arrows_navigate_lists(repo_path, config_env):
             await pilot.press("up")
             await pilot.pause()
             assert branches.index == 0
+
+    run(main())
+
+
+def test_navigating_branches_live_updates_diff(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")  # branches: feature, main
+            await pilot.pause()
+            # feature (index 0) -> diff vs default branch main
+            assert app.query_one("#diffpanel").border_title == "Diff (4): main...feature"
+            diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
+            assert "f.txt" in diff_text
+            # move to main (the default) -> diff area is blanked
+            await pilot.press("j")
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "Diff (4)"
+            assert len(app.query_one("#diff").lines) == 0
+            # to commits -> commit diff; back to branches -> branch diff restored
+            await pilot.press("k")
+            await pilot.press("3")
+            await pilot.pause()
+            latest = app.repo.commits()[0]
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {latest.short}"
+            await pilot.press("2")
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "Diff (4): main...feature"
 
     run(main())
 

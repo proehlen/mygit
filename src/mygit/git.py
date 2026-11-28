@@ -175,6 +175,11 @@ class GitRepo:
         proc = self._run("diff", f"{default}...HEAD", check=False)
         return proc.stdout if proc.returncode == 0 else proc.stderr
 
+    def diff_branch_vs_default(self, branch: str, default: str) -> str:
+        """Three-dot diff of `branch` against the default branch."""
+        proc = self._run("diff", f"{default}...{branch}", check=False)
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
     def diff_commit(self, sha: str) -> str:
         """Commit message plus the diff against its parent(s)."""
         proc = self._run("show", "--no-color", sha, check=False)

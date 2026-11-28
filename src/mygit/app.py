@@ -37,7 +37,8 @@ HELP_TEXT = """\
   enter       switch to selected branch
   n           create new branch (prompts for name and start point)
   m           merge selected branch into the current branch
-  d           diff selected branch vs current branch (GitHub-style ...)
+  navigating (arrows/j/k) and d live-update the Diff panel with the selected
+              branch vs the default branch (blank when the default is selected)
   g           diff current branch vs default branch
   D           set selected branch as the user-level default branch
   A           abort an in-progress merge
@@ -60,6 +61,15 @@ class CommitsList(ListView):
 
     def _on_focus(self, event: events.Focus) -> None:
         show = getattr(self.app, "_show_highlighted_commit", None)
+        if show is not None:
+            show()
+
+
+class BranchesList(ListView):
+    """Branch list that shows the highlighted branch's diff vs default when focused."""
+
+    def _on_focus(self, event: events.Focus) -> None:
+        show = getattr(self.app, "_show_highlighted_branch", None)
         if show is not None:
             show()
 
@@ -176,12 +186,13 @@ class MygitApp(App[None]):
         self.panel_order = order
         self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
         self._startup_branch_diff = False
+        self._startup_done = False
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
         children = {
             "files": ListView(id="files"),
-            "branches": ListView(id="branches"),
+            "branches": BranchesList(id="branches"),
             "commits": CommitsList(id="commits"),
         }
         return Panel(self.PANEL_NAMES[panel_id], children[panel_id], f"{panel_id}panel")
@@ -220,6 +231,10 @@ class MygitApp(App[None]):
         self.refresh_all()
         self._startup_diff()
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
+        self.call_after_refresh(self._finish_startup)
+
+    def _finish_startup(self) -> None:
+        self._startup_done = True
 
     def _startup_diff(self) -> None:
         """Branches-first projects start on the current-vs-default branch diff."""
@@ -375,18 +390,45 @@ class MygitApp(App[None]):
 
     @on(ListView.Highlighted)
     def _on_highlighted(self, event: ListView.Highlighted) -> None:
-        # moving through the commit list live-updates the diff panel (lazygit-style)
+        # moving through a list live-updates the diff panel (lazygit-style)
         if event.list_view.id == "commits":
             if self._startup_branch_diff and self._panel() != "commits":
                 return  # startup highlight echo; keep the branch-vs-default diff
             commit = getattr(event.item, "commit", None)
             if commit is not None:
                 self._show_commit(commit)
+        elif event.list_view.id == "branches":
+            if not self._startup_done or self._panel() != "branches":
+                return  # startup echo or the user is in another panel
+            branch = getattr(event.item, "branch", None)
+            if branch is not None:
+                self._show_branch_diff(branch)
 
     def _show_highlighted_commit(self) -> None:
         commit = getattr(self._selected("commits"), "commit", None)
         if commit is not None:
             self._show_commit(commit)
+
+    def _show_highlighted_branch(self) -> None:
+        if not self._startup_done:
+            return  # keep the startup diff (branch-vs-default or latest commit)
+        branch = getattr(self._selected("branches"), "branch", None)
+        if branch is not None:
+            self._show_branch_diff(branch)
+
+    def _show_branch_diff(self, branch: Branch) -> None:
+        """Diff of the selected branch against the default branch; blank if it is the default."""
+        if branch.name == self.default_branch or not self.repo.branch_exists(self.default_branch):
+            self._blank_diff()
+            return
+        text = self.repo.diff_branch_vs_default(branch.name, self.default_branch)
+        self._show_diff(f"{self.default_branch}...{branch.name}", text)
+
+    def _blank_diff(self) -> None:
+        self.query_one("#diffpanel", Panel).border_title = f"Diff ({self.panel_keys['diff']})"
+        diff = self.query_one("#diff", RichLog)
+        diff.clear()
+        diff.scroll_home(animate=False)
 
     # ---- files panel ------------------------------------------------------
     def action_files_toggle(self) -> None:
@@ -543,11 +585,7 @@ class MygitApp(App[None]):
             branch: Branch | None = getattr(item, "branch", None)
             if branch is None:
                 return
-            if branch.current:
-                self._log(f"{branch.name} is the current branch")
-                return
-            text = self.repo.diff_branch_vs_current(branch.name)
-            self._show_diff(f"HEAD...{branch.name}", text)
+            self._show_branch_diff(branch)  # vs default branch; blank if it is the default
         elif panel == "commits":
             item = self._selected("commits")
             commit: Commit | None = getattr(item, "commit", None)

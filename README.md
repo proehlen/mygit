@@ -36,7 +36,8 @@ Run the tests with `uv run pytest`.
 | `enter` | Branches | switch to branch |
 | `n` | Branches | create branch (prompts for name and start point) |
 | `m` | Branches | merge selected branch into current branch |
-| `d` | Branches | diff selected branch vs current branch (`HEAD...branch`) |
+| `enter` / arrows / `j` `k` | Branches | live-updates Diff with selected branch vs default branch (blank if default selected) |
+| `d` | Branches | same as navigating: selected branch vs default branch |
 | `g` | Branches | diff current branch vs default branch |
 | `D` | Branches | set selected branch as the user-level default branch |
 | `A` | Branches | abort an in-progress merge |
