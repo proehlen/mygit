@@ -19,7 +19,7 @@ HELP_TEXT = """\
 [bold]mygit — keybindings[/bold]
 
 [bold]Global[/bold]
-  1..4        focus Files / Branches / Commits / Diff panel
+  1..4        focus Files / Branches / Commits / Diff (shown in panel titles)
   tab         cycle panels        r   refresh
   ?           this help           q   quit
 
@@ -122,10 +122,10 @@ class MygitApp(App[None]):
         Binding("q", "quit_app", "Quit"),
         Binding("?", "help", "Help"),
         Binding("r", "refresh", "Refresh"),
-        Binding("1", "focus('files')", "Files"),
-        Binding("2", "focus('branches')", "Branches"),
-        Binding("3", "focus('commits')", "Commits"),
-        Binding("4", "focus('diff')", "Diff"),
+        Binding("1", "focus('files')", "Files", show=False),
+        Binding("2", "focus('branches')", "Branches", show=False),
+        Binding("3", "focus('commits')", "Commits", show=False),
+        Binding("4", "focus('diff')", "Diff", show=False),
         # Files panel
         Binding("space", "files_toggle", "Stage", show=False),
         Binding("a", "files_stage_all", "Stage all", show=False),
@@ -153,11 +153,11 @@ class MygitApp(App[None]):
         yield Header()
         with Horizontal(id="main"):
             with Vertical(id="left"):
-                yield Panel("Files", ListView(id="files"), "filespanel")
-                yield Panel("Branches", ListView(id="branches"), "branchespanel")
-                yield Panel("Commits", ListView(id="commits"), "commitspanel")
+                yield Panel("Files (1)", ListView(id="files"), "filespanel")
+                yield Panel("Branches (2)", ListView(id="branches"), "branchespanel")
+                yield Panel("Commits (3)", ListView(id="commits"), "commitspanel")
             with Vertical(id="right"):
-                yield Panel("Diff", RichLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
+                yield Panel("Diff (4)", RichLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
                 yield Panel(
                     "Log",
                     RichLog(id="log", wrap=True, auto_scroll=True, max_lines=500),
@@ -184,7 +184,7 @@ class MygitApp(App[None]):
 
     def _show_diff(self, title: str, text: str) -> None:
         panel = self.query_one("#diffpanel", Panel)
-        panel.border_title = f"Diff: {title}"
+        panel.border_title = f"Diff (4): {title}"
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         if text.strip():

@@ -116,7 +116,7 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
             diff = app.query_one("#diff")
             content = "\n".join(strip.text for strip in diff.lines)
             assert "f.txt" in content
-            assert app.query_one("#diffpanel").border_title.startswith("Diff: HEAD...feature")
+            assert app.query_one("#diffpanel").border_title.startswith("Diff (4): HEAD...feature")
 
     run(main())
 
@@ -191,6 +191,23 @@ def test_commit_flow(repo_path, config_env):
             await pilot.pause()
             log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
             assert log == "my change"
+
+    run(main())
+
+
+def test_panel_titles_show_focus_keys(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.query_one("#filespanel").border_title == "Files (1)"
+            assert app.query_one("#branchespanel").border_title == "Branches (2)"
+            assert app.query_one("#commitspanel").border_title == "Commits (3)"
+            assert app.query_one("#diffpanel").border_title == "Diff (4)"
+            # numeric keys still work while hidden from the footer
+            await pilot.press("2")
+            await pilot.pause()
+            assert app.focused.id == "branches"
 
     run(main())
 
