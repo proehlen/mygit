@@ -264,7 +264,11 @@ class MygitApp(App[None]):
         diff.clear()
         if text.strip():
             if self.repo.color:
-                diff.write(AnsiDecoder().decode(text))  # git's own ANSI colors
+                # git's own ANSI colors; one decoder instance so SGR state
+                # carries across lines (Rich 15: decode() is a generator)
+                decoder = AnsiDecoder()
+                for line in text.splitlines(keepends=True):
+                    diff.write(decoder.decode_line(line))
             else:
                 diff.write(Syntax(text, "diff", word_wrap=True))
         else:
