@@ -1,18 +1,32 @@
-"""User-level configuration for mygit.
+"""Configuration for mygit.
 
-Config lives in ``$XDG_CONFIG_HOME/mygit/config.json`` (default
-``~/.config/mygit/config.json``).  ``MYGIT_CONFIG`` overrides the file
-location (useful for tests), ``MYGIT_CONFIG_DIR`` overrides the directory.
+Two levels, project overriding user:
+
+- user-level: ``$XDG_CONFIG_HOME/mygit/config.json`` (default
+  ``~/.config/mygit/config.json``).  ``MYGIT_CONFIG`` overrides the file
+  location (useful for tests), ``MYGIT_CONFIG_DIR`` overrides the directory.
+- project-level: ``mygit.toml`` in the repository root, read with tomllib.
+
+Known keys:
+
+- ``default_branch`` (str, default ``"main"``) — the GitHub-style default branch
+- ``first_panel`` (str, default ``"files"``) — panel focused on startup and
+  bound to the ``1`` key; one of ``files``, ``branches``, ``commits``, ``diff``
 """
 
 from __future__ import annotations
 
 import json
 import os
+import tomllib
 
 DEFAULT_BRANCH = "main"
 
-DEFAULTS = {"default_branch": DEFAULT_BRANCH}
+PANEL_IDS = ("files", "branches", "commits", "diff")
+
+PROJECT_CONFIG_NAME = "mygit.toml"
+
+DEFAULTS = {"default_branch": DEFAULT_BRANCH, "first_panel": "files"}
 
 
 def config_dir() -> str:
@@ -62,3 +76,33 @@ def set_default_branch(name: str) -> None:
     cfg = load_config()
     cfg["default_branch"] = name
     save_config(cfg)
+
+
+def project_config_path(repo_root: str) -> str:
+    return os.path.join(repo_root, PROJECT_CONFIG_NAME)
+
+
+def load_project_config(repo_root: str) -> dict:
+    """Read ``mygit.toml`` from the repo root; missing/invalid files yield {}."""
+    try:
+        with open(project_config_path(repo_root), "rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    cfg: dict = {}
+    for key in DEFAULTS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            cfg[key] = value.strip()
+    if cfg.get("first_panel") not in PANEL_IDS:
+        cfg.pop("first_panel", None)
+    return cfg
+
+
+def load_effective_config(repo_root: str) -> dict:
+    """User-level config with project-level ``mygit.toml`` overrides applied."""
+    cfg = load_config()
+    cfg.update(load_project_config(repo_root))
+    return cfg

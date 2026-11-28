@@ -26,3 +26,32 @@ def test_corrupt_config_falls_back_to_main(tmp_path, monkeypatch):
     path.write_text("{not json")
     monkeypatch.setenv("MYGIT_CONFIG", str(path))
     assert config.get_default_branch() == "main"
+
+
+def test_project_config_missing_file(tmp_path):
+    assert config.load_project_config(str(tmp_path)) == {}
+
+
+def test_project_config_toml(tmp_path):
+    (tmp_path / "mygit.toml").write_text('first_panel = "branches"\n')
+    assert config.load_project_config(str(tmp_path)) == {"first_panel": "branches"}
+
+
+def test_project_config_invalid_toml_is_ignored(tmp_path):
+    (tmp_path / "mygit.toml").write_text("first_panel = [not valid")
+    assert config.load_project_config(str(tmp_path)) == {}
+
+
+def test_project_config_invalid_panel_is_dropped(tmp_path):
+    (tmp_path / "mygit.toml").write_text('first_panel = "stash"\n')
+    assert config.load_project_config(str(tmp_path)) == {}
+
+
+def test_effective_config_project_overrides_user(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "user.json"))
+    config.set_default_branch("trunk")
+    assert config.load_effective_config(str(tmp_path))["first_panel"] == "files"
+    (tmp_path / "mygit.toml").write_text('first_panel = "branches"\ndefault_branch = "develop"\n')
+    eff = config.load_effective_config(str(tmp_path))
+    assert eff["first_panel"] == "branches"
+    assert eff["default_branch"] == "develop"

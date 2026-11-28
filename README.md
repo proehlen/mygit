@@ -57,6 +57,25 @@ Set it from the UI with `D` on a branch, or from the shell:
 uv run mygit --set-default-branch main
 ```
 
+## Project configuration
+
+A project can override the user-level config with a `mygit.toml` file in the
+repository root (detected via `git rev-parse --show-toplevel`, so it works from
+subdirectories too):
+
+```toml
+# which panel is focused on startup and bound to the "1" key
+# (one of: files, branches, commits, diff — default "files")
+first_panel = "branches"
+
+# can also override the default branch per project
+default_branch = "develop"
+```
+
+With `first_panel = "branches"`, the panel order becomes Branches, Files,
+Commits, Diff: the titles show `Branches (1)`, `Files (2)`, ... and the `1`–`4`
+keys follow that order for this project only.
+
 ## Merging and conflicts
 
 `m` on a branch runs `git merge --no-edit`. On conflict, conflicted files show

@@ -212,6 +212,46 @@ def test_panel_titles_show_focus_keys(repo_path, config_env):
     run(main())
 
 
+def test_project_config_branches_first(repo_path, config_env):
+    (repo_path / "mygit.toml").write_text('first_panel = "branches"\n')
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.panel_order == ["branches", "files", "commits", "diff"]
+            # branches panel is focused on startup and titled (1)
+            assert app.focused.id == "branches"
+            assert app.query_one("#branchespanel").border_title == "Branches (1)"
+            assert app.query_one("#filespanel").border_title == "Files (2)"
+            assert app.query_one("#commitspanel").border_title == "Commits (3)"
+            assert app.query_one("#diffpanel").border_title == "Diff (4)"
+            # numeric keys follow the configured order
+            await pilot.press("2")
+            await pilot.pause()
+            assert app.focused.id == "files"
+            await pilot.press("1")
+            await pilot.pause()
+            assert app.focused.id == "branches"
+            # branch actions still work from the branches panel
+            await pilot.press("enter")
+            await pilot.pause()
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
+
+    run(main())
+
+
+def test_default_order_files_first(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.panel_order == ["files", "branches", "commits", "diff"]
+            assert app.focused.id == "files"
+
+    run(main())
+
+
 def test_left_column_scales_with_terminal_width(repo_path, config_env):
     async def check(width, height, min_left):
         app = MygitApp(str(repo_path))

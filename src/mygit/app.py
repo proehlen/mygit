@@ -9,17 +9,20 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
+import os
+
 from rich.syntax import Syntax
 from rich.text import Text
 
-from .config import get_default_branch, set_default_branch
+from .config import load_effective_config, project_config_path, set_default_branch
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
 
 HELP_TEXT = """\
 [bold]mygit — keybindings[/bold]
 
 [bold]Global[/bold]
-  1..4        focus Files / Branches / Commits / Diff (shown in panel titles)
+  1..4        focus panels in order (numbers in panel titles; the order can be
+              changed per project with first_panel in mygit.toml)
   tab         cycle panels        r   refresh
   ?           this help           q   quit
 
@@ -122,10 +125,10 @@ class MygitApp(App[None]):
         Binding("q", "quit_app", "Quit"),
         Binding("?", "help", "Help"),
         Binding("r", "refresh", "Refresh"),
-        Binding("1", "focus('files')", "Files", show=False),
-        Binding("2", "focus('branches')", "Branches", show=False),
-        Binding("3", "focus('commits')", "Commits", show=False),
-        Binding("4", "focus('diff')", "Diff", show=False),
+        Binding("1", "focus_index(1)", "Panel 1", show=False),
+        Binding("2", "focus_index(2)", "Panel 2", show=False),
+        Binding("3", "focus_index(3)", "Panel 3", show=False),
+        Binding("4", "focus_index(4)", "Panel 4", show=False),
         # Files panel
         Binding("space", "files_toggle", "Stage", show=False),
         Binding("a", "files_stage_all", "Stage all", show=False),
@@ -143,10 +146,21 @@ class MygitApp(App[None]):
         Binding("k", "scroll_up", show=False),
     ]
 
+    PANEL_NAMES = {"files": "Files", "branches": "Branches", "commits": "Commits", "diff": "Diff"}
+    DEFAULT_PANEL_ORDER = ["files", "branches", "commits", "diff"]
+
     def __init__(self, repo_path: str = "."):
         super().__init__()
         self.repo = GitRepo(repo_path)
-        self.default_branch = get_default_branch()
+        self.config = load_effective_config(self.repo.root)
+        self.default_branch = self.config["default_branch"]
+        order = list(self.DEFAULT_PANEL_ORDER)
+        first = self.config.get("first_panel", "files")
+        if first in order:
+            order.remove(first)
+            order.insert(0, first)
+        self.panel_order = order
+        self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
 
     # ------------------------------------------------------------- composition
     def compose(self) -> ComposeResult:
@@ -167,8 +181,15 @@ class MygitApp(App[None]):
 
     def on_mount(self) -> None:
         self.query_one("#log", RichLog).can_focus = False
+        for panel_id, number in self.panel_keys.items():
+            self.query_one(f"#{panel_id}panel", Panel).border_title = (
+                f"{self.PANEL_NAMES[panel_id]} ({number})"
+            )
+        project_cfg = project_config_path(self.repo.root)
+        if os.path.exists(project_cfg):
+            self._log(f"project config: {project_cfg}")
         self.refresh_all()
-        self.query_one("#files", ListView).focus()
+        self.query_one(f"#{self.panel_order[0]}", Widget).focus()
 
     # ---------------------------------------------------------------- helpers
     def _panel(self) -> str | None:
@@ -184,7 +205,7 @@ class MygitApp(App[None]):
 
     def _show_diff(self, title: str, text: str) -> None:
         panel = self.query_one("#diffpanel", Panel)
-        panel.border_title = f"Diff (4): {title}"
+        panel.border_title = f"Diff ({self.panel_keys['diff']}): {title}"
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         if text.strip():
@@ -275,8 +296,9 @@ class MygitApp(App[None]):
         self.refresh_all()
         self._log("refreshed")
 
-    def action_focus(self, panel: str) -> None:
-        self.query_one(f"#{panel}", Widget).focus()
+    def action_focus_index(self, index: int) -> None:
+        if 1 <= index <= len(self.panel_order):
+            self.query_one(f"#{self.panel_order[index - 1]}", Widget).focus()
 
     def action_scroll_down(self) -> None:
         if self._panel() == "diff":

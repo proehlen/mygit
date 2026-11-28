@@ -41,6 +41,11 @@ class GitRepo:
 
     # ------------------------------------------------------------------ basics
     @property
+    def root(self) -> str:
+        """Top-level working tree path (so project config works from subdirs)."""
+        return self._run("rev-parse", "--show-toplevel").stdout.strip()
+
+    @property
     def is_repo(self) -> bool:
         return os.path.isdir(os.path.join(self.path, ".git")) or os.path.isfile(
             os.path.join(self.path, ".git")
