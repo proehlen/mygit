@@ -114,7 +114,7 @@ default_branch = "develop"
 
 With `first_panel = "branches"`, the panel order becomes Branches, Files,
 Commits, Diff: Branches is shown first in the UI, is focused on startup, the
-titles show `Branches (1)`, `Files (2)`, ... and the `1`–`4` keys follow that
+titles show `[1] Branches`, `[2] Files`, ... and the `1`–`4` keys follow that
 order for this project only. Additionally, when Branches is first and the
 current branch is not the default branch, the Diff panel starts on the
 current-vs-default branch diff (the same view as `g`) instead of the latest

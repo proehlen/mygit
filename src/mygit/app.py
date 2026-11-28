@@ -28,13 +28,13 @@ HELP_TEXT = """\
   tab         cycle panels        r   refresh
   ?           this help           q   quit
 
-[bold]Files panel (1)[/bold]
+[bold][1] Files panel[/bold]
   space       stage / unstage selected file (stages conflicts as resolved)
   a / u       stage all / unstage all
   c           commit staged changes (prompts for message)
   enter       diff file against HEAD
 
-[bold]Branches panel (2)[/bold]
+[bold][2] Branches panel[/bold]
   enter       switch to selected branch
   n           create new branch (start point prefilled with the selected
               branch; switches to it unless switch_on_create=false)
@@ -48,7 +48,7 @@ HELP_TEXT = """\
   S           set selected branch as the user-level default branch
   A           abort an in-progress merge
 
-[bold]Commits panel (3)[/bold]
+[bold][3] Commits panel[/bold]
   focusing/navigating (arrows/j/k/enter) live-updates the Diff panel with
               the selected commit's diff against its parent
   d           diff selected commit vs current branch
@@ -56,7 +56,7 @@ HELP_TEXT = """\
 On startup, branches-first projects (first_panel = "branches" in mygit.toml)
 show the current-vs-default branch diff instead of the latest commit diff.
 
-[bold]Diff panel (4)[/bold]
+[bold][4] Diff panel[/bold]
   arrows/j/k  scroll
 """
 
@@ -262,7 +262,7 @@ class MygitApp(App[None]):
         self.query_one("#log", RichLog).can_focus = False
         for panel_id, number in self.panel_keys.items():
             self.query_one(f"#{panel_id}panel", Panel).border_title = (
-                f"{self.PANEL_NAMES[panel_id]} ({number})"
+                f"[{number}] {self.PANEL_NAMES[panel_id]}"
             )
         project_cfg = project_config_path(self.repo.root)
         if os.path.exists(project_cfg):
@@ -302,7 +302,7 @@ class MygitApp(App[None]):
 
     def _show_diff(self, title: str, text: str) -> None:
         panel = self.query_one("#diffpanel", Panel)
-        panel.border_title = f"Diff ({self.panel_keys['diff']}): {title}"
+        panel.border_title = f"[{self.panel_keys['diff']}] Diff: {title}"
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         if text.strip():
@@ -513,7 +513,7 @@ class MygitApp(App[None]):
         self._show_diff(f"{self.default_branch}...{branch.name}", text)
 
     def _blank_diff(self) -> None:
-        self.query_one("#diffpanel", Panel).border_title = f"Diff ({self.panel_keys['diff']})"
+        self.query_one("#diffpanel", Panel).border_title = f"[{self.panel_keys['diff']}] Diff"
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         diff.scroll_home(animate=False)
