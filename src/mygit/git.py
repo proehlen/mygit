@@ -145,6 +145,11 @@ class GitRepo:
     def checkout(self, branch: str) -> None:
         self._run("checkout", branch)
 
+    def delete_branch(self, name: str, force: bool = False) -> tuple[bool, str]:
+        """-d is safe (fails on unmerged branches); -D forces."""
+        proc = self._run("branch", "-D" if force else "-d", name, check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
     # ------------------------------------------------------------------ commits
     def commits(self, limit: int = 500) -> list[Commit]:
         if not self.has_commits():

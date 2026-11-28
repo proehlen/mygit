@@ -39,10 +39,12 @@ HELP_TEXT = """\
   n           create new branch (prompts for name and start point)
   m           merge selected branch into the current branch (--no-ff if
               merge_no_ff is set, i.e. always create a merge commit)
-  navigating (arrows/j/k) and d live-update the Diff panel with the selected
+  d           delete selected branch (git branch -d; fails if unmerged)
+  D           force delete selected branch (git branch -D; asks y/N first)
+  navigating (arrows/j/k) live-update the Diff panel with the selected
               branch vs the default branch (blank when the default is selected)
   g           diff current branch vs default branch
-  D           set selected branch as the user-level default branch
+  S           set selected branch as the user-level default branch
   A           abort an in-progress merge
 
 [bold]Commits panel (3)[/bold]
@@ -125,6 +127,31 @@ class HelpScreen(ModalScreen[None]):
         self.dismiss()
 
 
+class ConfirmScreen(ModalScreen[bool]):
+    """Yes/No confirmation modal; y/enter confirm, n/escape cancel."""
+
+    BINDINGS = [
+        Binding("y", "yes", "Yes"),
+        Binding("enter", "yes", show=False),
+        Binding("n", "no", "No"),
+        Binding("escape", "no", show=False),
+    ]
+
+    def __init__(self, prompt: str):
+        super().__init__()
+        self._prompt = prompt
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="confirm-box"):
+            yield Label(self._prompt, id="confirm-label")
+
+    def action_yes(self) -> None:
+        self.dismiss(True)
+
+    def action_no(self) -> None:
+        self.dismiss(False)
+
+
 class MygitApp(App[None]):
     TITLE = "mygit"
 
@@ -145,6 +172,10 @@ class MygitApp(App[None]):
         width: 72; height: auto; max-height: 90%;
         padding: 1 2; border: round $accent; background: $surface;
     }
+    #confirm-box {
+        width: 60; height: auto; padding: 1 2;
+        border: round $accent; background: $surface;
+    }
     """
 
     BINDINGS = [
@@ -163,9 +194,10 @@ class MygitApp(App[None]):
         # Branches panel
         Binding("n", "branch_new", "New branch", show=False),
         Binding("m", "branch_merge", "Merge", show=False),
-        Binding("d", "diff_key", "Diff", show=False),
+        Binding("d", "press_d", "Del/Diff", show=False),
+        Binding("D", "press_D", "Force delete", show=False),
         Binding("g", "diff_default", "Diff default", show=False),
-        Binding("D", "branch_set_default", "Set default", show=False),
+        Binding("S", "branch_set_default", "Set default", show=False),
         Binding("A", "merge_abort", "Abort merge", show=False),
         # vim-style navigation: j/k move in lists, scroll in the diff panel
         Binding("j", "move_down", show=False),
@@ -248,6 +280,8 @@ class MygitApp(App[None]):
 
     # ---------------------------------------------------------------- helpers
     def _panel(self) -> str | None:
+        if isinstance(self.screen, ModalScreen):
+            return None  # no panel shortcuts while a modal (prompt/confirm/help) is open
         focused = self.focused
         return focused.id if focused is not None else None
 
@@ -588,16 +622,56 @@ class MygitApp(App[None]):
             self._log(str(exc), "red")
         self.refresh_all()
 
-    # ---- diffs ------------------------------------------------------------
-    def action_diff_key(self) -> None:
+    # ---- branches: delete ---------------------------------------------------
+    def action_press_d(self) -> None:
         panel = self._panel()
         if panel == "branches":
-            item = self._selected("branches")
-            branch: Branch | None = getattr(item, "branch", None)
-            if branch is None:
-                return
-            self._show_branch_diff(branch)  # vs default branch; blank if it is the default
-        elif panel == "commits":
+            self._delete_branch(force=False)
+        else:
+            self._diff_context()
+
+    def action_press_D(self) -> None:
+        if self._panel() == "branches":
+            self._delete_branch(force=True)
+
+    def _delete_branch(self, force: bool) -> None:
+        item = self._selected("branches")
+        branch: Branch | None = getattr(item, "branch", None)
+        if branch is None:
+            return
+        if branch.current:
+            self._log(f"cannot delete {branch.name}: it is the current branch", "red")
+            return
+        if force:
+            def confirmed(ok: bool | None) -> None:
+                if ok:
+                    self._do_delete(branch, force=True)
+
+            self.push_screen(
+                ConfirmScreen(
+                    f"Force delete branch '{branch.name}'? (git branch -D, discards "
+                    f"unmerged work) [y/N]"
+                ),
+                confirmed,
+            )
+        else:
+            self._do_delete(branch, force=False)
+
+    def _do_delete(self, branch: Branch, force: bool) -> None:
+        ok, out = self.repo.delete_branch(branch.name, force=force)
+        if ok:
+            self._log(f"deleted branch {branch.name} ({'-D' if force else '-d'})", "green")
+        else:
+            self._log(f"could not delete {branch.name}: {out}", "red")
+            if not force:
+                self._log("if it has unmerged changes, force delete with D", "yellow")
+        self.refresh_all()
+
+    # ---- diffs ------------------------------------------------------------
+    def _diff_context(self) -> None:
+        """d in Commits/Files: diff the selected item against HEAD."""
+        panel = self._panel()
+        if panel == "commits":
             item = self._selected("commits")
             commit: Commit | None = getattr(item, "commit", None)
             if commit is None:

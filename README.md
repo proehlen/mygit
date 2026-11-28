@@ -37,12 +37,13 @@ Run the tests with `uv run pytest`.
 | `n` | Branches | create branch (prompts for name and start point) |
 | `m` | Branches | merge selected branch into current branch |
 | `enter` / arrows / `j` `k` | Branches | live-updates Diff with selected branch vs default branch (blank if default selected) |
-| `d` | Branches | same as navigating: selected branch vs default branch |
+| `d` | Branches | delete selected branch (`git branch -d`; fails if unmerged) |
+| `D` | Branches | force delete selected branch (`git branch -D`, asks `y/N` first) |
 | `g` | Branches | diff current branch vs default branch |
-| `D` | Branches | set selected branch as the user-level default branch |
+| `S` | Branches | set selected branch as the user-level default branch |
 | `A` | Branches | abort an in-progress merge |
+| `d` | Commits / Files | diff selected commit/file vs HEAD |
 | `enter` / arrows / `j` `k` | Commits | live-updates Diff panel with the commit's diff vs its parent |
-| `d` | Commits | diff selected commit vs current branch |
 | `j` / `k` / arrows | Diff | scroll |
 
 ## Default branch

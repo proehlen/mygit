@@ -111,13 +111,69 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            await pilot.press("2")
-            await pilot.press("d")  # diff feature vs main
+            await pilot.press("2")  # focusing branches auto-shows feature vs main
             await pilot.pause()
             diff = app.query_one("#diff")
             content = "\n".join(strip.text for strip in diff.lines)
             assert "f.txt" in content
             assert app.query_one("#diffpanel").border_title.startswith("Diff (4): main...feature")
+
+    run(main())
+
+
+def test_delete_branch_safe_and_force(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "f.txt", "more\n", "more feature work")  # feature now unmerged
+    git(repo_path, "checkout", "-q", "main")
+    git(repo_path, "branch", "merged")  # points at main: safe to -d
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            branches = app.query_one("#branches", ListView)
+
+            def names():
+                return git(repo_path, "branch", "--list").stdout.split()
+
+            # safe delete of a merged branch: "merged" is index 1 (feature, main, merged)
+            await pilot.press("2")
+            branches.index = 2
+            await pilot.pause()
+            assert branches.highlighted_child.branch.name == "merged"
+            await pilot.press("d")
+            await pilot.pause()
+            assert "merged" not in names()
+
+            # safe delete of unmerged "feature" fails, branch remains
+            branches.index = 0
+            await pilot.pause()
+            await pilot.press("d")
+            await pilot.pause()
+            assert "feature" in names()
+
+            # force delete asks for confirmation; "n" cancels
+            await pilot.press("D")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            await pilot.press("n")
+            await pilot.pause()
+            assert "feature" in names()
+
+            # "y" confirms the force delete
+            await pilot.press("D")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            assert "feature" not in names()
+
+            # cannot delete the current branch
+            branches.index = 0
+            await pilot.pause()
+            assert branches.highlighted_child.branch.name == "main"
+            await pilot.press("d")
+            await pilot.pause()
+            assert "main" in names()
 
     run(main())
 
@@ -130,12 +186,12 @@ def test_set_default_branch_key(repo_path, config_env):
             await pilot.press("2")
             # move highlight to "main" (index 1) and set as default
             await pilot.press("down")
-            await pilot.press("D")
+            await pilot.press("S")
             await pilot.pause()
             assert get_default_branch() == "main"
             # switch default to feature
             await pilot.press("up")
-            await pilot.press("D")
+            await pilot.press("S")
             await pilot.pause()
             assert get_default_branch() == "feature"
             assert app.default_branch == "feature"
