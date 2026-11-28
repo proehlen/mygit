@@ -49,6 +49,7 @@ HELP_TEXT = """\
   A           abort an in-progress merge
 
 [bold][3] Commits panel[/bold]
+  press 3 again while in this section to toggle Commits list / Graph view
   focusing/navigating (arrows/j/k/enter) live-updates the Diff panel with
               the selected commit's diff against its parent
   d           diff selected commit vs current branch
@@ -170,6 +171,8 @@ class MygitApp(App[None]):
     #diffpanel { height: 3fr; }
     #logpanel { height: 1fr; }
     ListView, RichLog { height: 1fr; background: transparent; }
+    #commits-view { height: 1fr; }
+    #graph { display: none; }
     TextPrompt, ConfirmScreen, HelpScreen { align: center middle; }
     #prompt-box {
         width: 62; height: auto; padding: 1 2;
@@ -231,15 +234,23 @@ class MygitApp(App[None]):
         self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
         self._startup_branch_diff = False
         self._startup_done = False
+        self._commits_view = "list"  # or "graph"
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
-        children = {
-            "files": ListView(id="files"),
-            "branches": BranchesList(id="branches"),
-            "commits": CommitsList(id="commits"),
-        }
-        return Panel(self.PANEL_NAMES[panel_id], children[panel_id], f"{panel_id}panel")
+        if panel_id == "commits":
+            # two views in one section, toggled by pressing the section key again
+            child = Vertical(
+                CommitsList(id="commits"),
+                RichLog(id="graph", wrap=False, auto_scroll=False),
+                id="commits-view",
+            )
+        else:
+            child = {
+                "files": ListView(id="files"),
+                "branches": BranchesList(id="branches"),
+            }[panel_id]
+        return Panel(self.PANEL_NAMES[panel_id], child, f"{panel_id}panel")
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -436,8 +447,45 @@ class MygitApp(App[None]):
         self._log("refreshed")
 
     def action_focus_index(self, index: int) -> None:
-        if 1 <= index <= len(self.panel_order):
-            self.query_one(f"#{self.panel_order[index - 1]}", Widget).focus()
+        if not 1 <= index <= len(self.panel_order):
+            return
+        panel = self.panel_order[index - 1]
+        if panel == "commits" and self._panel() in ("commits", "graph"):
+            self._toggle_commits_view()  # pressing 3 again cycles the section's views
+        else:
+            target = "graph" if (panel == "commits" and self._commits_view == "graph") else panel
+            self.query_one(f"#{target}", Widget).focus()
+
+    def _toggle_commits_view(self) -> None:
+        num = self.panel_keys["commits"]
+        panel = self.query_one("#commitspanel", Panel)
+        if self._commits_view == "list":
+            self._commits_view = "graph"
+            self.query_one("#commits", ListView).display = False
+            graph = self.query_one("#graph", RichLog)
+            graph.display = True
+            self._render_graph(graph)
+            panel.border_title = f"[{num}] Graph"
+            graph.focus()
+        else:
+            self._commits_view = "list"
+            self.query_one("#graph", RichLog).display = False
+            commits = self.query_one("#commits", ListView)
+            commits.display = True
+            panel.border_title = f"[{num}] Commits"
+            commits.focus()
+
+    def _render_graph(self, graph: RichLog) -> None:
+        graph.clear()
+        text = self.repo.log_graph()
+        if self.repo.color:
+            decoder = AnsiDecoder()
+            for line in text.splitlines():
+                graph.write(decoder.decode_line(line))
+        else:
+            for line in text.splitlines():
+                graph.write(Text(line))
+        graph.scroll_home(animate=False)
 
     def _move_highlight(self, list_id: str, delta: int) -> None:
         lv = self.query_one(f"#{list_id}", ListView)
@@ -452,15 +500,15 @@ class MygitApp(App[None]):
         panel = self._panel()
         if panel in ("files", "branches", "commits"):
             self._move_highlight(panel, 1)
-        elif panel == "diff":
-            self.query_one("#diff", RichLog).scroll_down(animate=False)
+        elif panel in ("diff", "graph"):
+            self.query_one(f"#{panel}", RichLog).scroll_down(animate=False)
 
     def action_move_up(self) -> None:
         panel = self._panel()
         if panel in ("files", "branches", "commits"):
             self._move_highlight(panel, -1)
-        elif panel == "diff":
-            self.query_one("#diff", RichLog).scroll_up(animate=False)
+        elif panel in ("diff", "graph"):
+            self.query_one(f"#{panel}", RichLog).scroll_up(animate=False)
 
     # ---- list selection (enter) -------------------------------------------
     @on(ListView.Selected)

@@ -43,6 +43,7 @@ Run the tests with `uv run pytest`.
 | `S` | Branches | set selected branch as the user-level default branch |
 | `A` | Branches | abort an in-progress merge |
 | `d` | Commits / Files | diff selected commit/file vs HEAD |
+| `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
 | `enter` / arrows / `j` `k` | Commits | live-updates Diff panel with the commit's diff vs its parent |
 | `j` / `k` / arrows | Diff | scroll |
 

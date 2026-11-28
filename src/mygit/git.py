@@ -172,6 +172,13 @@ class GitRepo:
             )
         return result
 
+    def log_graph(self, limit: int = 500) -> str:
+        """ASCII commit graph of the current branch (lazygit-style log view)."""
+        proc = self._run(
+            "log", "--graph", "--oneline", "--decorate", f"-n{limit}", check=False
+        )
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
     # --------------------------------------------------------------------- diff
     def diff_branch_vs_current(self, branch: str) -> str:
         """Three-dot diff: changes on `branch` since it diverged from HEAD (GitHub-style compare)."""

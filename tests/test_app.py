@@ -154,6 +154,44 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
     run(main())
 
 
+def test_press_3_toggles_commits_graph_views(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+            graph = app.query_one("#graph")
+            title = lambda: app.query_one("#commitspanel").border_title
+            # pressing 3 from another section focuses Commits, no toggle
+            await pilot.press("3")
+            await pilot.pause()
+            assert app.focused.id == "commits"
+            assert commits.display is True and graph.display is False
+            assert title() == "[3] Commits"
+            # pressing 3 again toggles to the graph view
+            await pilot.press("3")
+            await pilot.pause()
+            assert app.focused.id == "graph"
+            assert commits.display is False and graph.display is True
+            assert title() == "[3] Graph"
+            content = "\n".join(s.text for s in graph.lines)
+            assert "init" in content and "*" in content  # graph line + commit
+            # and back
+            await pilot.press("3")
+            await pilot.pause()
+            assert app.focused.id == "commits"
+            assert commits.display is True and graph.display is False
+            assert title() == "[3] Commits"
+            # j/k scroll the graph while it is shown
+            await pilot.press("3")
+            await pilot.pause()
+            await pilot.press("j")
+            await pilot.pause()
+            assert app.query_one("#graph").scroll_offset.y >= 0
+
+    run(main())
+
+
 def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, config_env):
     git(repo_path, "checkout", "-q", "feature")
     commit_file(repo_path, "f.txt", "more\n", "unmerged work")  # feature now unmerged
