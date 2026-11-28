@@ -73,8 +73,9 @@ default_branch = "develop"
 ```
 
 With `first_panel = "branches"`, the panel order becomes Branches, Files,
-Commits, Diff: the titles show `Branches (1)`, `Files (2)`, ... and the `1`–`4`
-keys follow that order for this project only.
+Commits, Diff: Branches is shown first in the UI, is focused on startup, the
+titles show `Branches (1)`, `Files (2)`, ... and the `1`–`4` keys follow that
+order for this project only.
 
 ## Merging and conflicts
 

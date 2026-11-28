@@ -163,15 +163,24 @@ class MygitApp(App[None]):
         self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
 
     # ------------------------------------------------------------- composition
+    def _list_panel(self, panel_id: str) -> Panel:
+        children = {
+            "files": ListView(id="files"),
+            "branches": ListView(id="branches"),
+            "commits": ListView(id="commits"),
+        }
+        return Panel(self.PANEL_NAMES[panel_id], children[panel_id], f"{panel_id}panel")
+
     def compose(self) -> ComposeResult:
         yield Header()
+        # left column follows the configured panel order; diff/log stay on the right
+        left_order = [p for p in self.panel_order if p != "diff"]
         with Horizontal(id="main"):
             with Vertical(id="left"):
-                yield Panel("Files (1)", ListView(id="files"), "filespanel")
-                yield Panel("Branches (2)", ListView(id="branches"), "branchespanel")
-                yield Panel("Commits (3)", ListView(id="commits"), "commitspanel")
+                for panel_id in left_order:
+                    yield self._list_panel(panel_id)
             with Vertical(id="right"):
-                yield Panel("Diff (4)", RichLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
+                yield Panel("Diff", RichLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
                 yield Panel(
                     "Log",
                     RichLog(id="log", wrap=True, auto_scroll=True, max_lines=500),

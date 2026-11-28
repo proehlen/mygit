@@ -220,8 +220,10 @@ def test_project_config_branches_first(repo_path, config_env):
         async with app.run_test() as pilot:
             await pilot.pause()
             assert app.panel_order == ["branches", "files", "commits", "diff"]
-            # branches panel is focused on startup and titled (1)
+            # branches panel is focused on startup, titled (1), and shown first
             assert app.focused.id == "branches"
+            left_ids = [w.id for w in app.query_one("#left").children]
+            assert left_ids == ["branchespanel", "filespanel", "commitspanel"]
             assert app.query_one("#branchespanel").border_title == "Branches (1)"
             assert app.query_one("#filespanel").border_title == "Files (2)"
             assert app.query_one("#commitspanel").border_title == "Commits (3)"
@@ -248,6 +250,8 @@ def test_default_order_files_first(repo_path, config_env):
             await pilot.pause()
             assert app.panel_order == ["files", "branches", "commits", "diff"]
             assert app.focused.id == "files"
+            left_ids = [w.id for w in app.query_one("#left").children]
+            assert left_ids == ["filespanel", "branchespanel", "commitspanel"]
 
     run(main())
 
