@@ -3,7 +3,7 @@ import os
 import subprocess
 
 import pytest
-from textual.widgets import ListView
+from textual.widgets import Label, ListView
 
 from mygit.app import MygitApp
 from mygit.config import get_default_branch
@@ -189,6 +189,10 @@ def test_delete_branch_safe_and_force(repo_path, config_env):
             await pilot.press("D")
             await pilot.pause()
             assert app.screen.__class__.__name__ == "ConfirmScreen"
+            # dialog is centered and shows how to proceed/abort
+            assert tuple(app.screen.styles.align) == ("center", "middle")
+            label = str(app.screen.query_one("#confirm-label", Label).render())
+            assert "[y]es" in label and "[esc] cancel" in label
             await pilot.press("n")
             await pilot.pause()
             assert "feature" in names()

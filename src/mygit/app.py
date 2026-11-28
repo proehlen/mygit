@@ -144,7 +144,12 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-box"):
-            yield Label(self._prompt, id="confirm-label")
+            yield Label(
+                f"{self._prompt}\n\n[y]es   [n]o / [esc] cancel",
+                id="confirm-label",
+                markup=False,
+            )
+        yield Footer()
 
     def action_yes(self) -> None:
         self.dismiss(True)
@@ -165,6 +170,7 @@ class MygitApp(App[None]):
     #diffpanel { height: 3fr; }
     #logpanel { height: 1fr; }
     ListView, RichLog { height: 1fr; background: transparent; }
+    TextPrompt, ConfirmScreen, HelpScreen { align: center middle; }
     #prompt-box {
         width: 62; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
@@ -174,9 +180,10 @@ class MygitApp(App[None]):
         padding: 1 2; border: round $accent; background: $surface;
     }
     #confirm-box {
-        width: 60; height: auto; padding: 1 2;
+        width: 70; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
     }
+    #confirm-label { height: auto; }
     """
 
     BINDINGS = [
