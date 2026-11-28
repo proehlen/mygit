@@ -23,6 +23,7 @@ HELP_TEXT = """\
 [bold]Global[/bold]
   1..4        focus panels in order (numbers in panel titles; the order can be
               changed per project with first_panel in mygit.toml)
+  j / k       move down / up in lists (arrow keys work too); scroll in Diff
   tab         cycle panels        r   refresh
   ?           this help           q   quit
 
@@ -141,9 +142,9 @@ class MygitApp(App[None]):
         Binding("g", "diff_default", "Diff default", show=False),
         Binding("D", "branch_set_default", "Set default", show=False),
         Binding("A", "merge_abort", "Abort merge", show=False),
-        # Diff panel scrolling
-        Binding("j", "scroll_down", show=False),
-        Binding("k", "scroll_up", show=False),
+        # vim-style navigation: j/k move in lists, scroll in the diff panel
+        Binding("j", "move_down", show=False),
+        Binding("k", "move_up", show=False),
     ]
 
     PANEL_NAMES = {"files": "Files", "branches": "Branches", "commits": "Commits", "diff": "Diff"}
@@ -309,12 +310,27 @@ class MygitApp(App[None]):
         if 1 <= index <= len(self.panel_order):
             self.query_one(f"#{self.panel_order[index - 1]}", Widget).focus()
 
-    def action_scroll_down(self) -> None:
-        if self._panel() == "diff":
+    def _move_highlight(self, list_id: str, delta: int) -> None:
+        lv = self.query_one(f"#{list_id}", ListView)
+        if not lv.children:
+            return
+        if lv.index is None:
+            lv.index = 0 if delta > 0 else len(lv.children) - 1
+        else:
+            lv.index = max(0, min(len(lv.children) - 1, lv.index + delta))
+
+    def action_move_down(self) -> None:
+        panel = self._panel()
+        if panel in ("files", "branches", "commits"):
+            self._move_highlight(panel, 1)
+        elif panel == "diff":
             self.query_one("#diff", RichLog).scroll_down(animate=False)
 
-    def action_scroll_up(self) -> None:
-        if self._panel() == "diff":
+    def action_move_up(self) -> None:
+        panel = self._panel()
+        if panel in ("files", "branches", "commits"):
+            self._move_highlight(panel, -1)
+        elif panel == "diff":
             self.query_one("#diff", RichLog).scroll_up(animate=False)
 
     # ---- list selection (enter) -------------------------------------------

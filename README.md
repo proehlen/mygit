@@ -24,6 +24,7 @@ Run the tests with `uv run pytest`.
 | Key | Where | Action |
 | --- | --- | --- |
 | `1` `2` `3` `4` | global | focus Files / Branches / Commits / Diff (shown in panel titles) |
+| `j` / `k` / arrows | lists | move selection down / up (in Diff: scroll) |
 | `tab` | global | cycle panels |
 | `r` | global | refresh |
 | `?` | global | help |

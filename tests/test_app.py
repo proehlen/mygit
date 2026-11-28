@@ -3,6 +3,7 @@ import os
 import subprocess
 
 import pytest
+from textual.widgets import ListView
 
 from mygit.app import MygitApp
 from mygit.config import get_default_branch
@@ -239,6 +240,33 @@ def test_project_config_branches_first(repo_path, config_env):
             await pilot.press("enter")
             await pilot.pause()
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
+
+    run(main())
+
+
+def test_jk_and_arrows_navigate_lists(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")  # branches: feature, main
+            branches = app.query_one("#branches", ListView)
+            assert branches.index == 0
+            await pilot.press("j")
+            await pilot.pause()
+            assert branches.index == 1
+            await pilot.press("j")  # clamped at the end
+            await pilot.pause()
+            assert branches.index == 1
+            await pilot.press("k")
+            await pilot.pause()
+            assert branches.index == 0
+            await pilot.press("down")  # arrow keys still work
+            await pilot.pause()
+            assert branches.index == 1
+            await pilot.press("up")
+            await pilot.pause()
+            assert branches.index == 0
 
     run(main())
 
