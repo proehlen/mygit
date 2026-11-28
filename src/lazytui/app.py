@@ -1,0 +1,489 @@
+"""The lazytui Textual application."""
+
+from __future__ import annotations
+
+from textual import on
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widget import Widget
+from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
+from rich.syntax import Syntax
+from rich.text import Text
+
+from .config import get_default_branch, set_default_branch
+from .git import Branch, Commit, FileStatus, GitError, GitRepo
+
+HELP_TEXT = """\
+[bold]lazytui — keybindings[/bold]
+
+[bold]Global[/bold]
+  1..4        focus Files / Branches / Commits / Diff panel
+  tab         cycle panels        r   refresh
+  ?           this help           q   quit
+
+[bold]Files panel (1)[/bold]
+  space       stage / unstage selected file (stages conflicts as resolved)
+  a / u       stage all / unstage all
+  c           commit staged changes (prompts for message)
+  enter       diff file against HEAD
+
+[bold]Branches panel (2)[/bold]
+  enter       switch to selected branch
+  n           create new branch (prompts for name and start point)
+  m           merge selected branch into the current branch
+  d           diff selected branch vs current branch (GitHub-style ...)
+  g           diff current branch vs default branch
+  D           set selected branch as the user-level default branch
+  A           abort an in-progress merge
+
+[bold]Commits panel (3)[/bold]
+  enter       show commit (message + diff vs parent)
+  d           diff selected commit vs current branch
+
+[bold]Diff panel (4)[/bold]
+  arrows/j/k  scroll
+"""
+
+
+class Panel(Vertical):
+    """A bordered container with a title, wrapping a single content widget."""
+
+    def __init__(self, title: str, child: Widget, panel_id: str):
+        super().__init__(child, id=panel_id, classes="panel")
+        self.border_title = title
+
+
+class TextPrompt(ModalScreen[str | None]):
+    """Modal with a single text input; dismissed with the value, or None on Esc."""
+
+    BINDINGS = [Binding("escape", "cancel", show=False)]
+
+    def __init__(self, prompt: str, default: str = ""):
+        super().__init__()
+        self._prompt = prompt
+        self._default = default
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="prompt-box"):
+            yield Label(self._prompt, id="prompt-label")
+            yield Input(value=self._default, id="prompt-input")
+
+    def on_mount(self) -> None:
+        self.query_one("#prompt-input", Input).focus()
+
+    @on(Input.Submitted)
+    def _submit(self, event: Input.Submitted) -> None:
+        self.dismiss(event.value)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class HelpScreen(ModalScreen[None]):
+    BINDINGS = [
+        Binding("escape", "close", show=False),
+        Binding("q", "close", show=False),
+        Binding("?", "close", show=False),
+        Binding("enter", "close", show=False),
+    ]
+
+    def compose(self) -> ComposeResult:
+        yield Static(HELP_TEXT, id="help-box")
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+
+class LazytuiApp(App[None]):
+    TITLE = "lazytui"
+
+    CSS = """
+    #main { height: 1fr; }
+    #left { width: 46; min-width: 28; }
+    #right { width: 1fr; }
+    .panel { border: round $primary; height: 1fr; padding: 0 1; }
+    .panel:focus-within { border: round $accent; }
+    #diffpanel { height: 3fr; }
+    #logpanel { height: 1fr; }
+    ListView, RichLog { height: 1fr; background: transparent; }
+    #prompt-box {
+        width: 62; height: auto; padding: 1 2;
+        border: round $accent; background: $surface;
+    }
+    #help-box {
+        width: 72; height: auto; max-height: 90%;
+        padding: 1 2; border: round $accent; background: $surface;
+    }
+    """
+
+    BINDINGS = [
+        Binding("q", "quit_app", "Quit"),
+        Binding("?", "help", "Help"),
+        Binding("r", "refresh", "Refresh"),
+        Binding("1", "focus('files')", "Files"),
+        Binding("2", "focus('branches')", "Branches"),
+        Binding("3", "focus('commits')", "Commits"),
+        Binding("4", "focus('diff')", "Diff"),
+        # Files panel
+        Binding("space", "files_toggle", "Stage", show=False),
+        Binding("a", "files_stage_all", "Stage all", show=False),
+        Binding("u", "files_unstage_all", "Unstage all", show=False),
+        Binding("c", "files_commit", "Commit", show=False),
+        # Branches panel
+        Binding("n", "branch_new", "New branch", show=False),
+        Binding("m", "branch_merge", "Merge", show=False),
+        Binding("d", "diff_key", "Diff", show=False),
+        Binding("g", "diff_default", "Diff default", show=False),
+        Binding("D", "branch_set_default", "Set default", show=False),
+        Binding("A", "merge_abort", "Abort merge", show=False),
+        # Diff panel scrolling
+        Binding("j", "scroll_down", show=False),
+        Binding("k", "scroll_up", show=False),
+    ]
+
+    def __init__(self, repo_path: str = "."):
+        super().__init__()
+        self.repo = GitRepo(repo_path)
+        self.default_branch = get_default_branch()
+
+    # ------------------------------------------------------------- composition
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Horizontal(id="main"):
+            with Vertical(id="left"):
+                yield Panel("Files", ListView(id="files"), "filespanel")
+                yield Panel("Branches", ListView(id="branches"), "branchespanel")
+                yield Panel("Commits", ListView(id="commits"), "commitspanel")
+            with Vertical(id="right"):
+                yield Panel("Diff", RichLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
+                yield Panel(
+                    "Log",
+                    RichLog(id="log", wrap=True, auto_scroll=True, max_lines=500),
+                    "logpanel",
+                )
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#log", RichLog).can_focus = False
+        self.refresh_all()
+        self.query_one("#files", ListView).focus()
+
+    # ---------------------------------------------------------------- helpers
+    def _panel(self) -> str | None:
+        focused = self.focused
+        return focused.id if focused is not None else None
+
+    def _selected(self, list_id: str):
+        lv = self.query_one(f"#{list_id}", ListView)
+        return lv.highlighted_child
+
+    def _log(self, message: str, style: str = "") -> None:
+        self.query_one("#log", RichLog).write(Text(message, style=style))
+
+    def _show_diff(self, title: str, text: str) -> None:
+        panel = self.query_one("#diffpanel", Panel)
+        panel.border_title = f"Diff: {title}"
+        diff = self.query_one("#diff", RichLog)
+        diff.clear()
+        if text.strip():
+            diff.write(Syntax(text, "diff", word_wrap=True))
+        else:
+            diff.write(Text("(no changes)", style="dim"))
+        diff.scroll_home(animate=False)
+
+    def _prompt(self, text: str, default: str, callback) -> None:
+        self.push_screen(TextPrompt(text, default), callback)
+
+    # ---------------------------------------------------------------- refresh
+    def refresh_all(self) -> None:
+        branch = self.repo.current_branch
+        merging = "yes" if self.repo.is_merging() else "no"
+        self.sub_title = (
+            f"{self.repo.path}  |  branch: {branch}  |  default: {self.default_branch}"
+            f"  |  merging: {merging}"
+        )
+        self._refresh_files()
+        self._refresh_branches()
+        self._refresh_commits()
+
+    def _refresh_files(self) -> None:
+        lv = self.query_one("#files", ListView)
+        lv.remove_children()
+        for fs in self.repo.status():
+            style = self._file_style(fs)
+            item = ListItem(Label(f"{fs.xy} {fs.path}", markup=False))
+            item.filestatus = fs
+            item.row_text = f"{fs.xy} {fs.path}"
+            lv.append(item)
+        if not self.repo.status():
+            lv.append(ListItem(Label("(working tree clean)", markup=False)))
+        if lv.children:
+            lv.index = 0
+
+    @staticmethod
+    def _file_style(fs: FileStatus) -> str:
+        x, y = fs.xy[0], fs.xy[1]
+        if "U" in fs.xy or fs.xy in ("AA", "DD"):
+            return "bold red"
+        if x == "?":
+            return "blue"
+        if x != " ":
+            return "green"
+        if y in "MD":
+            return "yellow"
+        return ""
+
+    def _refresh_branches(self) -> None:
+        lv = self.query_one("#branches", ListView)
+        lv.remove_children()
+        for b in self.repo.branches():
+            marker = "*" if b.current else " "
+            suffix = "  [default]" if b.name == self.default_branch else ""
+            item = ListItem(Label(f"{marker} {b.name}{suffix}", markup=False))
+            item.branch = b
+            item.row_text = f"{marker} {b.name}{suffix}"
+            lv.append(item)
+        if lv.children:
+            lv.index = 0
+
+    def _refresh_commits(self) -> None:
+        lv = self.query_one("#commits", ListView)
+        lv.remove_children()
+        for c in self.repo.commits():
+            item = ListItem(
+                Label(f"[b]{c.short}[/b] {c.subject}"),
+                Label(f"[dim]{c.author} · {c.relative}[/dim]"),
+            )
+            item.commit = c
+            item.row_text = f"{c.short} {c.subject}"
+            lv.append(item)
+        if not self.repo.commits():
+            lv.append(ListItem(Label("(no commits yet)", markup=False)))
+        if lv.children:
+            lv.index = 0
+
+    # ---------------------------------------------------------------- actions
+    def action_quit_app(self) -> None:
+        self.exit()
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())
+
+    def action_refresh(self) -> None:
+        self.refresh_all()
+        self._log("refreshed")
+
+    def action_focus(self, panel: str) -> None:
+        self.query_one(f"#{panel}", Widget).focus()
+
+    def action_scroll_down(self) -> None:
+        if self._panel() == "diff":
+            self.query_one("#diff", RichLog).scroll_down(animate=False)
+
+    def action_scroll_up(self) -> None:
+        if self._panel() == "diff":
+            self.query_one("#diff", RichLog).scroll_up(animate=False)
+
+    # ---- list selection (enter) -------------------------------------------
+    @on(ListView.Selected)
+    def _on_selected(self, event: ListView.Selected) -> None:
+        list_id = event.list_view.id
+        item = event.item
+        if list_id == "branches":
+            self._checkout(item.branch)
+        elif list_id == "commits":
+            self._show_commit(item.commit)
+        elif list_id == "files":
+            fs = getattr(item, "filestatus", None)
+            if fs is not None:
+                self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
+
+    # ---- files panel ------------------------------------------------------
+    def action_files_toggle(self) -> None:
+        if self._panel() != "files":
+            return
+        item = self._selected("files")
+        fs: FileStatus | None = getattr(item, "filestatus", None)
+        if fs is None:
+            return
+        x, y = fs.xy[0], fs.xy[1]
+        try:
+            if "U" in fs.xy or fs.xy in ("AA", "DD"):
+                self.repo.stage(fs.path)  # mark conflict resolved
+                self._log(f"marked resolved: {fs.path}", "green")
+            elif x == "?":
+                self.repo.stage(fs.path)
+                self._log(f"staged: {fs.path}", "green")
+            elif x != " ":
+                self.repo.unstage(fs.path)
+                self._log(f"unstaged: {fs.path}", "yellow")
+            elif y in "MD":
+                self.repo.stage(fs.path)
+                self._log(f"staged: {fs.path}", "green")
+        except GitError as exc:
+            self._log(f"error: {exc}", "red")
+        self.refresh_all()
+
+    def action_files_stage_all(self) -> None:
+        if self._panel() != "files":
+            return
+        self.repo.stage_all()
+        self._log("staged all changes", "green")
+        self.refresh_all()
+
+    def action_files_unstage_all(self) -> None:
+        if self._panel() != "files":
+            return
+        self.repo.unstage_all()
+        self._log("unstaged all changes", "yellow")
+        self.refresh_all()
+
+    def action_files_commit(self) -> None:
+        if self._panel() != "files":
+            return
+
+        def done(message: str | None) -> None:
+            if not message:
+                return
+            ok, out = self.repo.commit(message)
+            if ok:
+                self._log(f"committed: {message}", "green")
+            else:
+                self._log(f"commit failed: {out}", "red")
+            self.refresh_all()
+
+        self._prompt("Commit message", "", done)
+
+    # ---- branches panel ---------------------------------------------------
+    def _checkout(self, branch: Branch) -> None:
+        if branch.current:
+            self._log(f"already on {branch.name}")
+            return
+        try:
+            self.repo.checkout(branch.name)
+            self._log(f"switched to branch {branch.name}", "green")
+        except GitError as exc:
+            self._log(f"checkout failed: {exc}", "red")
+        self.refresh_all()
+
+    def action_branch_new(self) -> None:
+        if self._panel() != "branches":
+            return
+
+        def after_base(base: str | None, name: str) -> None:
+            if base is None:
+                return
+            base = base.strip() or "HEAD"
+            try:
+                self.repo.create_branch(name, base)
+                self._log(f"created branch {name} at {base}", "green")
+            except GitError as exc:
+                self._log(f"could not create branch: {exc}", "red")
+            self.refresh_all()
+
+        def after_name(name: str | None) -> None:
+            if not name or not name.strip():
+                return
+            name = name.strip()
+            self._prompt(
+                "Start point (branch, commit, ...; empty = HEAD)",
+                "",
+                lambda base: after_base(base, name),
+            )
+
+        self._prompt("New branch name", "", after_name)
+
+    def action_branch_merge(self) -> None:
+        if self._panel() != "branches":
+            return
+        item = self._selected("branches")
+        branch: Branch | None = getattr(item, "branch", None)
+        if branch is None:
+            return
+        if branch.current:
+            self._log(f"cannot merge {branch.name} into itself")
+            return
+        ok, out = self.repo.merge(branch.name)
+        if ok:
+            self._log(f"merged {branch.name} into {self.repo.current_branch}", "green")
+            for line in out.splitlines():
+                self._log(f"  {line}")
+        else:
+            self._log(f"merge of {branch.name} did not complete:", "bold red")
+            for line in out.splitlines():
+                self._log(f"  {line}", "red")
+            if self.repo.is_merging():
+                self._log(
+                    "conflicts: edit files, stage them in Files (space), commit (c), "
+                    "or press A in Branches to abort",
+                    "bold yellow",
+                )
+        self.refresh_all()
+
+    def action_merge_abort(self) -> None:
+        if self._panel() != "branches":
+            return
+        if not self.repo.is_merging():
+            self._log("no merge in progress")
+            return
+        ok, out = self.repo.merge_abort()
+        self._log("merge aborted" if ok else f"abort failed: {out}", "green" if ok else "red")
+        self.refresh_all()
+
+    def action_branch_set_default(self) -> None:
+        if self._panel() != "branches":
+            return
+        item = self._selected("branches")
+        branch: Branch | None = getattr(item, "branch", None)
+        if branch is None:
+            return
+        try:
+            set_default_branch(branch.name)
+            self.default_branch = branch.name
+            self._log(f"default branch is now {branch.name} (saved to user config)", "green")
+        except ValueError as exc:
+            self._log(str(exc), "red")
+        self.refresh_all()
+
+    # ---- diffs ------------------------------------------------------------
+    def action_diff_key(self) -> None:
+        panel = self._panel()
+        if panel == "branches":
+            item = self._selected("branches")
+            branch: Branch | None = getattr(item, "branch", None)
+            if branch is None:
+                return
+            if branch.current:
+                self._log(f"{branch.name} is the current branch")
+                return
+            text = self.repo.diff_branch_vs_current(branch.name)
+            self._show_diff(f"HEAD...{branch.name}", text)
+        elif panel == "commits":
+            item = self._selected("commits")
+            commit: Commit | None = getattr(item, "commit", None)
+            if commit is None:
+                return
+            text = self.repo.diff_commit_vs_head(commit.sha)
+            self._show_diff(f"{commit.short}..HEAD", text)
+        elif panel == "files":
+            item = self._selected("files")
+            fs: FileStatus | None = getattr(item, "filestatus", None)
+            if fs is not None:
+                self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
+
+    def action_diff_default(self) -> None:
+        if self._panel() != "branches":
+            return
+        if not self.repo.branch_exists(self.default_branch):
+            self._log(
+                f"default branch '{self.default_branch}' does not exist in this repo", "red"
+            )
+            return
+        text = self.repo.diff_current_vs_default(self.default_branch)
+        self._show_diff(f"{self.default_branch}...HEAD", text)
+
+    def _show_commit(self, commit: Commit) -> None:
+        text = self.repo.diff_commit(commit.sha)
+        self._show_diff(f"commit {commit.short}", text)

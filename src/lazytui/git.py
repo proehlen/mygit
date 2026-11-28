@@ -1,0 +1,196 @@
+"""Thin wrapper around the git CLI used by the lazytui UI."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from dataclasses import dataclass
+
+
+class GitError(Exception):
+    """Raised when a git command fails."""
+
+
+@dataclass
+class FileStatus:
+    xy: str  # two-letter porcelain status, e.g. "M ", " M", "??", "UU"
+    path: str
+    orig_path: str | None = None  # set for renames/copies
+
+
+@dataclass
+class Branch:
+    name: str
+    current: bool = False
+
+
+@dataclass
+class Commit:
+    sha: str
+    short: str
+    author: str
+    relative: str
+    subject: str
+
+
+class GitRepo:
+    def __init__(self, path: str):
+        self.path = os.path.abspath(path)
+        if not self.is_repo:
+            raise GitError(f"not a git repository: {self.path}")
+
+    # ------------------------------------------------------------------ basics
+    @property
+    def is_repo(self) -> bool:
+        return os.path.isdir(os.path.join(self.path, ".git")) or os.path.isfile(
+            os.path.join(self.path, ".git")
+        )
+
+    def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        proc = subprocess.run(
+            ["git", "-C", self.path, *args],
+            capture_output=True,
+            text=True,
+        )
+        if check and proc.returncode != 0:
+            raise GitError(proc.stderr.strip() or proc.stdout.strip() or "git error")
+        return proc
+
+    @property
+    def current_branch(self) -> str:
+        name = self._run("rev-parse", "--abbrev-ref", "HEAD", check=False)
+        if name.returncode == 0 and name.stdout.strip() and name.stdout.strip() != "HEAD":
+            return name.stdout.strip()
+        # unborn HEAD (no commits yet) or detached
+        sym = self._run("symbolic-ref", "--short", "HEAD", check=False)
+        if sym.returncode == 0 and sym.stdout.strip():
+            return sym.stdout.strip()  # unborn branch name, e.g. "main"
+        short = self._run("rev-parse", "--short", "HEAD", check=False)
+        return f"detached@{short.stdout.strip() or '?'}"
+
+    @property
+    def head_short(self) -> str:
+        return self._run("rev-parse", "--short", "HEAD", check=False).stdout.strip()
+
+    def has_commits(self) -> bool:
+        return self._run("rev-parse", "--verify", "HEAD", check=False).returncode == 0
+
+    # ------------------------------------------------------------------ status
+    def status(self) -> list[FileStatus]:
+        proc = self._run("status", "--porcelain=v1", "-z", check=False)
+        out: list[FileStatus] = []
+        fields = proc.stdout.split("\0")
+        i = 0
+        while i < len(fields):
+            entry = fields[i]
+            i += 1
+            if not entry:
+                continue
+            xy, path = entry[:2], entry[3:]
+            orig = None
+            if xy[0] in "RC":  # rename/copy: original path follows as its own field
+                orig = fields[i] if i < len(fields) else None
+                i += 1
+            out.append(FileStatus(xy=xy, path=path, orig_path=orig))
+        return out
+
+    def stage(self, path: str) -> None:
+        self._run("add", "--", path)
+
+    def unstage(self, path: str) -> None:
+        self._run("reset", "-q", "HEAD", "--", path)
+
+    def stage_all(self) -> None:
+        self._run("add", "-A")
+
+    def unstage_all(self) -> None:
+        self._run("reset", "-q")
+
+    def commit(self, message: str) -> tuple[bool, str]:
+        proc = self._run("commit", "-m", message, check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
+    # ----------------------------------------------------------------- branches
+    def branches(self) -> list[Branch]:
+        proc = self._run(
+            "for-each-ref",
+            "refs/heads",
+            "--format=%(refname:short)%09%(HEAD)",
+        )
+        result: list[Branch] = []
+        for line in proc.stdout.splitlines():
+            if not line.strip():
+                continue
+            name, _, head = line.partition("\t")
+            result.append(Branch(name=name, current=head.strip() == "*"))
+        return result
+
+    def branch_exists(self, name: str) -> bool:
+        return (
+            self._run("rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False).returncode
+            == 0
+        )
+
+    def create_branch(self, name: str, base: str = "HEAD") -> None:
+        self._run("branch", name, base)
+
+    def checkout(self, branch: str) -> None:
+        self._run("checkout", branch)
+
+    # ------------------------------------------------------------------ commits
+    def commits(self, limit: int = 500) -> list[Commit]:
+        if not self.has_commits():
+            return []
+        proc = self._run(
+            "log",
+            f"-n{limit}",
+            "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s",
+        )
+        result: list[Commit] = []
+        for line in proc.stdout.splitlines():
+            if not line.strip():
+                continue
+            parts = line.split("\x1f")
+            if len(parts) < 5:
+                continue
+            sha, short, author, relative, subject = parts[:5]
+            result.append(
+                Commit(sha=sha, short=short, author=author, relative=relative, subject=subject)
+            )
+        return result
+
+    # --------------------------------------------------------------------- diff
+    def diff_branch_vs_current(self, branch: str) -> str:
+        """Three-dot diff: changes on `branch` since it diverged from HEAD (GitHub-style compare)."""
+        proc = self._run("diff", f"HEAD...{branch}", check=False)
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
+    def diff_current_vs_default(self, default: str) -> str:
+        """Three-dot diff of the current branch against the default branch."""
+        proc = self._run("diff", f"{default}...HEAD", check=False)
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
+    def diff_commit(self, sha: str) -> str:
+        """Commit message plus the diff against its parent(s)."""
+        proc = self._run("show", "--no-color", sha, check=False)
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
+    def diff_commit_vs_head(self, sha: str) -> str:
+        proc = self._run("diff", sha, "HEAD", check=False)
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
+    def diff_file(self, path: str) -> str:
+        proc = self._run("diff", "HEAD", "--", path, check=False)
+        return proc.stdout if proc.returncode == 0 else proc.stderr
+
+    # --------------------------------------------------------------------- merge
+    def is_merging(self) -> bool:
+        return self._run("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
+
+    def merge(self, branch: str) -> tuple[bool, str]:
+        proc = self._run("merge", "--no-edit", branch, check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
+    def merge_abort(self) -> tuple[bool, str]:
+        proc = self._run("merge", "--abort", check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()

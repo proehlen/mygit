@@ -1,0 +1,128 @@
+import subprocess
+
+import pytest
+
+from lazytui.git import GitRepo
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
+
+
+def commit_file(repo, name, content, message):
+    import os
+    path = repo.path if hasattr(repo, "path") else str(repo)
+    with open(os.path.join(path, name), "w") as fh:
+        fh.write(content)
+    git(path, "add", name)
+    git(path, "commit", "-qm", message)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main", ".")
+    git(r, "config", "user.email", "t@t")
+    git(r, "config", "user.name", "t")
+    commit_file(r, "a.txt", "one\n", "init")
+    return GitRepo(r)
+
+
+def test_current_branch(repo):
+    assert repo.current_branch == "main"
+
+
+def test_branches_and_checkout(repo):
+    repo.create_branch("feature")
+    names = [b.name for b in repo.branches()]
+    assert names == ["feature", "main"]
+    current = [b.name for b in repo.branches() if b.current]
+    assert current == ["main"]
+    repo.checkout("feature")
+    assert repo.current_branch == "feature"
+
+
+def test_create_branch_at_base(repo):
+    repo.create_branch("topic", "HEAD~0")
+    assert repo.branch_exists("topic")
+
+
+def test_commits(repo):
+    commit_file(repo, "b.txt", "two\n", "second")
+    commits = repo.commits()
+    assert len(commits) == 2
+    assert commits[0].subject == "second"
+    assert commits[1].subject == "init"
+
+
+def test_diff_branch_vs_current(repo):
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    repo.checkout("main")
+    diff = repo.diff_branch_vs_current("feature")
+    assert "f.txt" in diff and "+feat" in diff
+    # main is an ancestor of feature, so the reverse three-dot diff is empty
+    assert repo.diff_current_vs_default("feature").strip() == ""
+    commit_file(repo, "m.txt", "main work\n", "main work")
+    assert "m.txt" in repo.diff_current_vs_default("feature")
+
+
+def test_diff_commit(repo):
+    commit_file(repo, "b.txt", "two\n", "second")
+    sha = repo.commits()[0].sha
+    diff = repo.diff_commit(sha)
+    assert "second" in diff and "+two" in diff
+    head_diff = repo.diff_commit_vs_head(sha)
+    assert head_diff.strip() == ""  # sha is HEAD itself
+
+
+def test_merge_fast_forward(repo):
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    repo.checkout("main")
+    ok, out = repo.merge("feature")
+    assert ok, out
+    assert not repo.is_merging()
+    import os
+    assert os.path.exists(os.path.join(repo.path, "f.txt"))
+
+
+def test_merge_conflict_and_abort(repo):
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "a.txt", "feature\n", "feature change")
+    repo.checkout("main")
+    commit_file(repo, "a.txt", "main\n", "main change")
+    ok, out = repo.merge("feature")
+    assert not ok
+    assert repo.is_merging()
+    conflicted = [f for f in repo.status() if "U" in f.xy]
+    assert any(f.path == "a.txt" for f in conflicted)
+    ok, _ = repo.merge_abort()
+    assert ok
+    assert not repo.is_merging()
+
+
+def test_status_staging(repo):
+    import os
+
+    with open(os.path.join(repo.path, "a.txt"), "w") as fh:
+        fh.write("changed\n")
+    with open(os.path.join(repo.path, "new.txt"), "w") as fh:
+        fh.write("new\n")
+    st = {f.path: f.xy for f in repo.status()}
+    assert st["a.txt"] == " M"
+    assert st["new.txt"] == "??"
+    repo.stage("a.txt")
+    repo.stage("new.txt")
+    st = {f.path: f.xy for f in repo.status()}
+    assert st["a.txt"] == "M "
+    assert st["new.txt"] == "A "
+    repo.unstage("a.txt")
+    st = {f.path: f.xy for f in repo.status()}
+    assert st["a.txt"] == " M"

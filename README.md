@@ -1,0 +1,75 @@
+# lazytui
+
+A lazygit-like terminal UI for git, built with [Textual](https://textual.textualize.io/).
+
+## Run
+
+```sh
+uv run lazytui [path-to-repo]     # defaults to the current directory
+```
+
+Run the tests with `uv run pytest`.
+
+## Layout
+
+```
+┌ Files ────────┬ ┌ Diff ────────────────┐
+│  Branches     │ │                      │
+│  Commits      │ ├ Log ─────────────────┤
+└───────────────┴─┴──────────────────────┘
+```
+
+## Keybindings
+
+| Key | Where | Action |
+| --- | --- | --- |
+| `1` `2` `3` `4` | global | focus Files / Branches / Commits / Diff |
+| `tab` | global | cycle panels |
+| `r` | global | refresh |
+| `?` | global | help |
+| `q` | global | quit |
+| `space` | Files | stage / unstage file (stages conflicts as resolved) |
+| `a` / `u` | Files | stage all / unstage all |
+| `c` | Files | commit staged changes |
+| `enter` | Files | diff file vs HEAD |
+| `enter` | Branches | switch to branch |
+| `n` | Branches | create branch (prompts for name and start point) |
+| `m` | Branches | merge selected branch into current branch |
+| `d` | Branches | diff selected branch vs current branch (`HEAD...branch`) |
+| `g` | Branches | diff current branch vs default branch |
+| `D` | Branches | set selected branch as the user-level default branch |
+| `A` | Branches | abort an in-progress merge |
+| `enter` | Commits | show commit (message + diff vs parent) |
+| `d` | Commits | diff selected commit vs current branch |
+| `j` / `k` / arrows | Diff | scroll |
+
+## Default branch
+
+Like GitHub's default branch, lazytui keeps a **user-level** default branch,
+stored in `~/.config/lazytui/config.json` (override the file with the
+`LAZYTUI_CONFIG` env var or the directory with `LAZYTUI_CONFIG_DIR`).
+It defaults to `main`, is marked `[default]` in the Branches panel, shown in
+the header, and used by the `g` diff action.
+
+Set it from the UI with `D` on a branch, or from the shell:
+
+```sh
+uv run lazytui --set-default-branch main
+```
+
+## Merging and conflicts
+
+`m` on a branch runs `git merge --no-edit`. On conflict, conflicted files show
+as `UU` in the Files panel; stage them with `space`, commit with `c`, or abort
+the merge with `A` in the Branches panel.
+
+## Project layout
+
+```
+src/lazytui/
+├── cli.py      # entry point (uv run lazytui)
+├── app.py      # Textual UI
+├── git.py      # git CLI backend
+└── config.py   # user-level config (default branch)
+tests/          # pytest suite (backend + headless UI via Textual Pilot)
+```

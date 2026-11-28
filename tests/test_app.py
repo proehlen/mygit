@@ -1,0 +1,210 @@
+import asyncio
+import os
+import subprocess
+
+import pytest
+
+from lazytui.app import LazytuiApp
+from lazytui.config import get_default_branch
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
+
+
+def commit_file(repo, name, content, message):
+    (repo / name).write_text(content)
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", message)
+
+
+@pytest.fixture
+def repo_path(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main", ".")
+    git(r, "config", "user.email", "t@t")
+    git(r, "config", "user.name", "t")
+    commit_file(r, "a.txt", "one\n", "init")
+    git(r, "checkout", "-qb", "feature")
+    commit_file(r, "f.txt", "feat\n", "feature work")
+    git(r, "checkout", "-q", "main")
+    return r
+
+
+@pytest.fixture
+def config_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAZYTUI_CONFIG", str(tmp_path / "lazytui-config.json"))
+    return tmp_path / "lazytui-config.json"
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_app_loads_and_lists_branches(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            branches = app.query_one("#branches")
+            labels = [item.row_text for item in branches.children]
+            assert any("main" in l and "[default]" in l for l in labels)
+            assert any("feature" in l for l in labels)
+            assert any("*" in l and "main" in l for l in labels)
+            commits = app.query_one("#commits")
+            assert len(commits.children) == 1  # main has just the init commit
+
+    run(main())
+
+
+def test_switch_branch_via_enter(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")  # focus branches
+            await pilot.press("enter")  # first branch is "feature" (alphabetical)
+            await pilot.pause()
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
+
+    run(main())
+
+
+def test_create_branch_via_prompt(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("n")
+            await pilot.pause()
+            await pilot.press(*"topic")
+            await pilot.press("enter")  # submit name
+            await pilot.pause()
+            await pilot.press("enter")  # submit empty base -> HEAD
+            await pilot.pause()
+            assert "topic" in git(repo_path, "branch", "--list").stdout
+
+    run(main())
+
+
+def test_merge_branch_via_key(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("m")  # merge "feature" (first) into main
+            await pilot.pause()
+            assert os.path.exists(repo_path / "f.txt")  # fast-forwarded
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+
+    run(main())
+
+
+def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("d")  # diff feature vs main
+            await pilot.pause()
+            diff = app.query_one("#diff")
+            content = "\n".join(strip.text for strip in diff.lines)
+            assert "f.txt" in content
+            assert app.query_one("#diffpanel").border_title.startswith("Diff: HEAD...feature")
+
+    run(main())
+
+
+def test_set_default_branch_key(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            # move highlight to "main" (index 1) and set as default
+            await pilot.press("down")
+            await pilot.press("D")
+            await pilot.pause()
+            assert get_default_branch() == "main"
+            # switch default to feature
+            await pilot.press("up")
+            await pilot.press("D")
+            await pilot.pause()
+            assert get_default_branch() == "feature"
+            assert app.default_branch == "feature"
+
+    run(main())
+
+
+def test_merge_conflict_flow(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "a.txt", "feature\n", "feature change")
+    git(repo_path, "checkout", "-q", "main")
+    commit_file(repo_path, "a.txt", "main\n", "main change")
+
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("m")  # conflicting merge
+            await pilot.pause()
+            mh = subprocess.run(
+                ["git", "-C", str(repo_path), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
+                capture_output=True,
+            )
+            assert mh.returncode == 0
+            files = app.query_one("#files")
+            labels = [i.row_text for i in files.children]
+            assert any("UU" in l and "a.txt" in l for l in labels)
+            await pilot.press("A")  # abort
+            await pilot.pause()
+            mh = subprocess.run(
+                ["git", "-C", str(repo_path), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
+                capture_output=True,
+            )
+            assert mh.returncode != 0
+
+    run(main())
+
+
+def test_commit_flow(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")
+
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("1")
+            await pilot.press("a")  # stage all
+            await pilot.pause()
+            await pilot.press("c")  # commit
+            await pilot.pause()
+            await pilot.press(*"my change")
+            await pilot.press("enter")
+            await pilot.pause()
+            log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
+            assert log == "my change"
+
+    run(main())
+
+
+def test_help_screen_opens_and_closes(repo_path, config_env):
+    async def main():
+        app = LazytuiApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("?")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "HelpScreen"
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
