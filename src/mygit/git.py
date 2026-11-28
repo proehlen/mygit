@@ -1,4 +1,4 @@
-"""Thin wrapper around the git CLI used by the lazytui UI."""
+"""Thin wrapper around the git CLI used by the mygit UI."""
 
 from __future__ import annotations
 

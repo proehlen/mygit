@@ -1,4 +1,4 @@
-"""Command line entry point for lazytui."""
+"""Command line entry point for mygit."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from .git import GitError
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="lazytui",
+        prog="mygit",
         description="A lazygit-like terminal UI for git.",
     )
     parser.add_argument("path", nargs="?", default=".", help="path to the git repository")
@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NAME",
         help="set the user-level default branch (e.g. main) and exit",
     )
-    parser.add_argument("--version", action="version", version=f"lazytui {__version__}")
+    parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
     if args.set_default_branch:
@@ -33,10 +33,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"default branch set to {get_default_branch()}")
         return 0
 
-    from .app import LazytuiApp
+    from .app import MygitApp
 
     try:
-        app = LazytuiApp(args.path)
+        app = MygitApp(args.path)
     except GitError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

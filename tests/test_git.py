@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from lazytui.git import GitRepo
+from mygit.git import GitRepo
 
 
 def git(repo, *args):

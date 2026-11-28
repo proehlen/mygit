@@ -1,4 +1,4 @@
-"""The lazytui Textual application."""
+"""The mygit Textual application."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .config import get_default_branch, set_default_branch
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
 
 HELP_TEXT = """\
-[bold]lazytui — keybindings[/bold]
+[bold]mygit — keybindings[/bold]
 
 [bold]Global[/bold]
   1..4        focus Files / Branches / Commits / Diff panel
@@ -96,8 +96,8 @@ class HelpScreen(ModalScreen[None]):
         self.dismiss()
 
 
-class LazytuiApp(App[None]):
-    TITLE = "lazytui"
+class MygitApp(App[None]):
+    TITLE = "mygit"
 
     CSS = """
     #main { height: 1fr; }

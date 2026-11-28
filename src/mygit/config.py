@@ -1,8 +1,8 @@
-"""User-level configuration for lazytui.
+"""User-level configuration for mygit.
 
-Config lives in ``$XDG_CONFIG_HOME/lazytui/config.json`` (default
-``~/.config/lazytui/config.json``).  ``LAZYTUI_CONFIG`` overrides the file
-location (useful for tests), ``LAZYTUI_CONFIG_DIR`` overrides the directory.
+Config lives in ``$XDG_CONFIG_HOME/mygit/config.json`` (default
+``~/.config/mygit/config.json``).  ``MYGIT_CONFIG`` overrides the file
+location (useful for tests), ``MYGIT_CONFIG_DIR`` overrides the directory.
 """
 
 from __future__ import annotations
@@ -16,15 +16,15 @@ DEFAULTS = {"default_branch": DEFAULT_BRANCH}
 
 
 def config_dir() -> str:
-    override = os.environ.get("LAZYTUI_CONFIG_DIR")
+    override = os.environ.get("MYGIT_CONFIG_DIR")
     if override:
         return override
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
-    return os.path.join(xdg, "lazytui")
+    return os.path.join(xdg, "mygit")
 
 
 def config_file() -> str:
-    override = os.environ.get("LAZYTUI_CONFIG")
+    override = os.environ.get("MYGIT_CONFIG")
     if override:
         return override
     return os.path.join(config_dir(), "config.json")

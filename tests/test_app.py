@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from lazytui.app import LazytuiApp
-from lazytui.config import get_default_branch
+from mygit.app import MygitApp
+from mygit.config import get_default_branch
 
 
 def git(repo, *args):
@@ -36,8 +36,8 @@ def repo_path(tmp_path):
 
 @pytest.fixture
 def config_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LAZYTUI_CONFIG", str(tmp_path / "lazytui-config.json"))
-    return tmp_path / "lazytui-config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "mygit-config.json"))
+    return tmp_path / "mygit-config.json"
 
 
 def run(coro):
@@ -46,7 +46,7 @@ def run(coro):
 
 def test_app_loads_and_lists_branches(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             branches = app.query_one("#branches")
@@ -62,7 +62,7 @@ def test_app_loads_and_lists_branches(repo_path, config_env):
 
 def test_switch_branch_via_enter(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")  # focus branches
@@ -75,7 +75,7 @@ def test_switch_branch_via_enter(repo_path, config_env):
 
 def test_create_branch_via_prompt(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
@@ -93,7 +93,7 @@ def test_create_branch_via_prompt(repo_path, config_env):
 
 def test_merge_branch_via_key(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
@@ -107,7 +107,7 @@ def test_merge_branch_via_key(repo_path, config_env):
 
 def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
@@ -123,7 +123,7 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
 
 def test_set_default_branch_key(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
@@ -149,7 +149,7 @@ def test_merge_conflict_flow(repo_path, config_env):
     commit_file(repo_path, "a.txt", "main\n", "main change")
 
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
@@ -178,7 +178,7 @@ def test_commit_flow(repo_path, config_env):
     (repo_path / "a.txt").write_text("changed\n")
 
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("1")
@@ -197,7 +197,7 @@ def test_commit_flow(repo_path, config_env):
 
 def test_help_screen_opens_and_closes(repo_path, config_env):
     async def main():
-        app = LazytuiApp(str(repo_path))
+        app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("?")
