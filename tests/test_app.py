@@ -168,6 +168,9 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
             def selected():
                 return branches.highlighted_child.branch.name
 
+            def highlighted_flags():
+                return [c.highlighted for c in branches.children]
+
             # switching branches keeps the selection on the branch we switched to
             await pilot.press("2")
             branches.index = 1  # main
@@ -176,6 +179,7 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
             await pilot.pause()
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
             assert selected() == "main"
+            assert highlighted_flags() == [False, True]  # visibly highlighted
 
             # failed safe-delete (unmerged) keeps the selection on that branch
             branches.index = 0  # feature
@@ -185,6 +189,7 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
             await pilot.pause()
             assert "feature" in git(repo_path, "branch", "--list").stdout
             assert selected() == "feature"
+            assert highlighted_flags() == [True, False]  # still visibly highlighted
 
             # after a successful force delete, fall back to the current branch
             await pilot.press("D")
@@ -193,6 +198,7 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
             await pilot.pause()
             assert "feature" not in git(repo_path, "branch", "--list").stdout
             assert selected() == "main"
+            assert highlighted_flags() == [True]
 
     run(main())
 

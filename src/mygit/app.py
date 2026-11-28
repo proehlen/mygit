@@ -333,11 +333,32 @@ class MygitApp(App[None]):
         self._refresh_branches()
         self._refresh_commits()
 
+    @staticmethod
+    def _select(lv: ListView, target: int) -> None:
+        """Set the list index AND the visible -highlight class on the item.
+
+        Setting index alone is not enough after a rebuild: ListView's
+        watch_index can run while its internal node list is stale (children
+        not mounted yet), leaving the index correct but no item visibly
+        highlighted. Enforce the flags after the refresh, when children are
+        live.
+        """
+        lv.index = target
+
+        def enforce() -> None:
+            if not lv.children:
+                return
+            if lv.index is None or not 0 <= lv.index < len(lv.children):
+                lv.index = min(target, len(lv.children) - 1)
+            for i, item in enumerate(lv.children):
+                item.highlighted = i == lv.index
+
+        lv.call_after_refresh(enforce)
+
     def _refresh_files(self) -> None:
         lv = self.query_one("#files", ListView)
         lv.remove_children()
         for fs in self.repo.status():
-            style = self._file_style(fs)
             item = ListItem(Label(f"{fs.xy} {fs.path}", markup=False))
             item.filestatus = fs
             item.row_text = f"{fs.xy} {fs.path}"
@@ -345,7 +366,7 @@ class MygitApp(App[None]):
         if not self.repo.status():
             lv.append(ListItem(Label("(working tree clean)", markup=False)))
         if lv.children:
-            lv.index = 0
+            self._select(lv, 0)
 
     @staticmethod
     def _file_style(fs: FileStatus) -> str:
@@ -378,13 +399,14 @@ class MygitApp(App[None]):
             # current branch; on the initial build, select the first row
             names = [getattr(i, "branch", None) and i.branch.name for i in lv.children]
             if prev_name is None:
-                lv.index = 0
+                target = 0
             elif prev_name in names:
-                lv.index = names.index(prev_name)
+                target = names.index(prev_name)
             elif self.repo.current_branch in names:
-                lv.index = names.index(self.repo.current_branch)
+                target = names.index(self.repo.current_branch)
             else:
-                lv.index = 0
+                target = 0
+            self._select(lv, target)
 
     def _refresh_commits(self) -> None:
         lv = self.query_one("#commits", ListView)
@@ -400,7 +422,7 @@ class MygitApp(App[None]):
         if not self.repo.commits():
             lv.append(ListItem(Label("(no commits yet)", markup=False)))
         if lv.children:
-            lv.index = 0
+            self._select(lv, 0)
 
     # ---------------------------------------------------------------- actions
     def action_quit_app(self) -> None:
