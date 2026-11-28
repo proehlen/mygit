@@ -267,7 +267,7 @@ class MygitApp(App[None]):
                 # git's own ANSI colors; one decoder instance so SGR state
                 # carries across lines (Rich 15: decode() is a generator)
                 decoder = AnsiDecoder()
-                for line in text.splitlines(keepends=True):
+                for line in text.splitlines():  # no keepends: RichLog adds the newline
                     diff.write(decoder.decode_line(line))
             else:
                 diff.write(Syntax(text, "diff", word_wrap=True))

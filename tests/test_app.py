@@ -315,6 +315,8 @@ def test_git_diff_colors_mode(repo_path, tmp_path, monkeypatch):
             content = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in content  # decoded diff content, not a repr of the decoder
             assert "AnsiDecoder" not in content and "generator" not in content
+            # one panel line per diff line — no blank lines in between
+            assert len(app.query_one("#diff").lines) == len(raw.splitlines())
             # ANSI colors were decoded into styled segments
             strips = app.query_one("#diff").lines
             assert any(
