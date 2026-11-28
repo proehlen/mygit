@@ -40,7 +40,7 @@ Run the tests with `uv run pytest`.
 | `g` | Branches | diff current branch vs default branch |
 | `D` | Branches | set selected branch as the user-level default branch |
 | `A` | Branches | abort an in-progress merge |
-| `enter` | Commits | show commit (message + diff vs parent) |
+| `enter` / arrows / `j` `k` | Commits | live-updates Diff panel with the commit's diff vs its parent |
 | `d` | Commits | diff selected commit vs current branch |
 | `j` / `k` / arrows | Diff | scroll |
 

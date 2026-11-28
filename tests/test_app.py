@@ -204,7 +204,7 @@ def test_panel_titles_show_focus_keys(repo_path, config_env):
             assert app.query_one("#filespanel").border_title == "Files (1)"
             assert app.query_one("#branchespanel").border_title == "Branches (2)"
             assert app.query_one("#commitspanel").border_title == "Commits (3)"
-            assert app.query_one("#diffpanel").border_title == "Diff (4)"
+            assert app.query_one("#diffpanel").border_title.startswith("Diff (4)")
             # numeric keys still work while hidden from the footer
             await pilot.press("2")
             await pilot.pause()
@@ -228,7 +228,7 @@ def test_project_config_branches_first(repo_path, config_env):
             assert app.query_one("#branchespanel").border_title == "Branches (1)"
             assert app.query_one("#filespanel").border_title == "Files (2)"
             assert app.query_one("#commitspanel").border_title == "Commits (3)"
-            assert app.query_one("#diffpanel").border_title == "Diff (4)"
+            assert app.query_one("#diffpanel").border_title.startswith("Diff (4)")
             # numeric keys follow the configured order
             await pilot.press("2")
             await pilot.pause()
@@ -240,6 +240,30 @@ def test_project_config_branches_first(repo_path, config_env):
             await pilot.press("enter")
             await pilot.pause()
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
+
+    run(main())
+
+
+def test_navigating_commits_live_updates_diff(repo_path, config_env):
+    commit_file(repo_path, "b.txt", "two\n", "second commit")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            commits = app.repo.commits()
+            # latest commit is shown as soon as the list is built
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {commits[0].short}"
+            await pilot.press("3")
+            await pilot.press("j")  # move to the older commit
+            await pilot.pause()
+            assert app.query_one("#commits", ListView).index == 1
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {commits[1].short}"
+            diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
+            assert "init" in diff_text
+            await pilot.press("k")  # and back up
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == f"Diff (4): commit {commits[0].short}"
 
     run(main())
 

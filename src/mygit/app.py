@@ -43,7 +43,8 @@ HELP_TEXT = """\
   A           abort an in-progress merge
 
 [bold]Commits panel (3)[/bold]
-  enter       show commit (message + diff vs parent)
+  navigating (arrows/j/k/enter) live-updates the Diff panel with the
+              selected commit's diff against its parent
   d           diff selected commit vs current branch
 
 [bold]Diff panel (4)[/bold]
@@ -346,6 +347,14 @@ class MygitApp(App[None]):
             fs = getattr(item, "filestatus", None)
             if fs is not None:
                 self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
+
+    @on(ListView.Highlighted)
+    def _on_highlighted(self, event: ListView.Highlighted) -> None:
+        # moving through the commit list live-updates the diff panel (lazygit-style)
+        if event.list_view.id == "commits":
+            commit = getattr(event.item, "commit", None)
+            if commit is not None:
+                self._show_commit(commit)
 
     # ---- files panel ------------------------------------------------------
     def action_files_toggle(self) -> None:
