@@ -92,6 +92,18 @@ def test_merge_fast_forward(repo):
     assert os.path.exists(os.path.join(repo.path, "f.txt"))
 
 
+def test_merge_no_ff_creates_merge_commit(repo):
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    repo.checkout("main")
+    ok, out = repo.merge("feature", no_ff=True)
+    assert ok, out
+    parents = repo._run("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()
+    assert len(parents) == 3  # merge commit + 2 parents
+    assert "Merge branch 'feature'" in repo._run("log", "-1", "--pretty=%s").stdout
+
+
 def test_merge_conflict_and_abort(repo):
     repo.create_branch("feature")
     repo.checkout("feature")

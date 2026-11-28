@@ -80,3 +80,15 @@ def test_invalid_diff_colors_falls_back_to_theme(tmp_path, monkeypatch):
     path.write_text('{"diff_colors": "neon"}')
     monkeypatch.setenv("MYGIT_CONFIG", str(path))
     assert config.get_diff_colors() == "theme"
+
+
+def test_merge_no_ff_user_and_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    assert config.get_merge_no_ff() is False
+    config.set_merge_no_ff(True)
+    assert config.get_merge_no_ff() is True
+    # project may override (unlike diff_colors)
+    (tmp_path / "mygit.toml").write_text("merge_no_ff = false\n")
+    assert config.load_effective_config(str(tmp_path))["merge_no_ff"] is False
+    (tmp_path / "mygit.toml").write_text("merge_no_ff = true\n")
+    assert config.load_effective_config(str(tmp_path))["merge_no_ff"] is True

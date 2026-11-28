@@ -201,8 +201,12 @@ class GitRepo:
     def is_merging(self) -> bool:
         return self._run("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0
 
-    def merge(self, branch: str) -> tuple[bool, str]:
-        proc = self._run("merge", "--no-edit", branch, check=False)
+    def merge(self, branch: str, no_ff: bool = False) -> tuple[bool, str]:
+        args = ["merge", "--no-edit"]
+        if no_ff:
+            args.append("--no-ff")  # always create a merge commit (two parents)
+        args.append(branch)
+        proc = self._run(*args, check=False)
         return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
 
     def merge_abort(self) -> tuple[bool, str]:

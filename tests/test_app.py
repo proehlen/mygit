@@ -295,6 +295,27 @@ def test_jk_and_arrows_navigate_lists(repo_path, config_env):
     run(main())
 
 
+def test_merge_no_ff_via_config(repo_path, tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
+    from mygit.config import set_merge_no_ff
+
+    set_merge_no_ff(True)
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("m")  # merge feature into main with --no-ff
+            await pilot.pause()
+            parents = git(
+                repo_path, "rev-list", "--parents", "-n", "1", "HEAD"
+            ).stdout.split()
+            assert len(parents) == 3  # a real merge commit was created
+
+    run(main())
+
+
 def test_git_diff_colors_mode(repo_path, tmp_path, monkeypatch):
     monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
     from mygit.config import set_diff_colors

@@ -16,6 +16,8 @@ Known keys:
   Textual/Rich syntax theme, ``"git"`` uses the machine's git color config.
   User-level only: ``mygit.toml`` may NOT set this, since colors are a
   per-machine preference.
+- ``merge_no_ff`` (bool, default ``false``) — always create a merge commit
+  (two parents) when merging instead of fast-forwarding when possible.
 """
 
 from __future__ import annotations
@@ -34,9 +36,20 @@ PROJECT_CONFIG_NAME = "mygit.toml"
 
 # keys a project-level mygit.toml is allowed to override (user-level only keys
 # like diff_colors are deliberately excluded)
-PROJECT_KEYS = ("default_branch", "first_panel")
+PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff")
 
-DEFAULTS = {"default_branch": DEFAULT_BRANCH, "first_panel": "files", "diff_colors": "theme"}
+DEFAULTS = {
+    "default_branch": DEFAULT_BRANCH,
+    "first_panel": "files",
+    "diff_colors": "theme",
+    "merge_no_ff": False,
+}
+
+
+def _as_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("true", "1", "yes")
 
 
 def config_dir() -> str:
@@ -66,6 +79,8 @@ def load_config() -> dict:
         pass
     if cfg.get("diff_colors") not in DIFF_COLOR_MODES:
         cfg["diff_colors"] = "theme"
+    if "merge_no_ff" in cfg:
+        cfg["merge_no_ff"] = _as_bool(cfg["merge_no_ff"])
     return cfg
 
 
@@ -90,6 +105,16 @@ def set_diff_colors(mode: str) -> None:
         raise ValueError(f"diff_colors must be one of {DIFF_COLOR_MODES}")
     cfg = load_config()
     cfg["diff_colors"] = mode
+    save_config(cfg)
+
+
+def get_merge_no_ff() -> bool:
+    return _as_bool(load_config().get("merge_no_ff", False))
+
+
+def set_merge_no_ff(enabled: bool) -> None:
+    cfg = load_config()
+    cfg["merge_no_ff"] = bool(enabled)
     save_config(cfg)
 
 
@@ -118,7 +143,10 @@ def load_project_config(repo_root: str) -> dict:
     cfg: dict = {}
     for key in PROJECT_KEYS:  # user-level-only keys (diff_colors) are not overridable
         value = data.get(key)
-        if isinstance(value, str) and value.strip():
+        if key == "merge_no_ff":
+            if isinstance(value, (bool, str)):
+                cfg[key] = _as_bool(value)
+        elif isinstance(value, str) and value.strip():
             cfg[key] = value.strip()
     if cfg.get("first_panel") not in PANEL_IDS:
         cfg.pop("first_panel", None)

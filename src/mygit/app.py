@@ -37,7 +37,8 @@ HELP_TEXT = """\
 [bold]Branches panel (2)[/bold]
   enter       switch to selected branch
   n           create new branch (prompts for name and start point)
-  m           merge selected branch into the current branch
+  m           merge selected branch into the current branch (--no-ff if
+              merge_no_ff is set, i.e. always create a merge commit)
   navigating (arrows/j/k) and d live-update the Diff panel with the selected
               branch vs the default branch (blank when the default is selected)
   g           diff current branch vs default branch
@@ -545,7 +546,7 @@ class MygitApp(App[None]):
         if branch.current:
             self._log(f"cannot merge {branch.name} into itself")
             return
-        ok, out = self.repo.merge(branch.name)
+        ok, out = self.repo.merge(branch.name, no_ff=self.config.get("merge_no_ff", False))
         if ok:
             self._log(f"merged {branch.name} into {self.repo.current_branch}", "green")
             for line in out.splitlines():

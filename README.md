@@ -75,6 +75,17 @@ mode, git is run with `-c color.ui=always` and its ANSI output is rendered
 directly in the Diff panel. Panel borders and the rest of the UI theme are
 unaffected either way.
 
+## Merge behavior
+
+Like lazygit's no-fast-forward setting, mygit can always create a real **merge
+commit** (a commit with two parents) instead of fast-forwarding:
+
+```sh
+uv run mygit --set-merge-no-ff true     # writes "merge_no_ff": true to the user config
+```
+
+This can also be set per project via `merge_no_ff = true` in `mygit.toml`.
+
 ## Project configuration
 
 A project can override the user-level config with a `mygit.toml` file in the
