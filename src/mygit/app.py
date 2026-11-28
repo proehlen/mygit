@@ -101,7 +101,7 @@ class MygitApp(App[None]):
 
     CSS = """
     #main { height: 1fr; }
-    #left { width: 46; min-width: 28; }
+    #left { width: 42%; min-width: 34; }
     #right { width: 1fr; }
     .panel { border: round $primary; height: 1fr; padding: 0 1; }
     .panel:focus-within { border: round $accent; }

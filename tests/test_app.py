@@ -195,6 +195,22 @@ def test_commit_flow(repo_path, config_env):
     run(main())
 
 
+def test_left_column_scales_with_terminal_width(repo_path, config_env):
+    async def check(width, height, min_left):
+        app = MygitApp(str(repo_path))
+        async with app.run_test(size=(width, height)) as pilot:
+            await pilot.pause()
+            left = app.query_one("#left").outer_size.width
+            assert left >= min_left, f"{width}x{height}: left={left} < {min_left}"
+            await pilot.press("q")
+
+    async def main():
+        await check(220, 60, 80)  # full-HD-ish terminal: left gets ~42%
+        await check(80, 24, 34)  # small terminal: min-width floor
+
+    run(main())
+
+
 def test_help_screen_opens_and_closes(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
