@@ -137,13 +137,10 @@ def test_push_asks_confirmation_when_other_branch_selected(remote_env):
             label = str(app.screen.query_one("#confirm-label", Label).render())
             assert "feature" in label and "main" in label
             # the label is width-constrained to the dialog, so it wraps instead
-            # of being cropped: the full message must be visible
+            # of being cropped: the full message must be present
             box_w = app.screen.query_one("#confirm-box").outer_size.width
             assert app.screen.query_one("#confirm-label").outer_size.width <= box_w
-            rendered = "\n".join(
-                s.text for s in app.screen.query_one("#confirm-label").render_lines()
-            ) if hasattr(app.screen.query_one("#confirm-label"), "render_lines") else label
-            assert "Proceed with 'main'?" in label  # full text present (not truncated)
+            assert "Proceed with 'main'?" in label
             await pilot.press("n")  # abort: nothing pushed
             await pilot.pause()
             assert git(remote, "rev-parse", "--verify", "-q", "refs/heads/feature", check=False).returncode != 0
