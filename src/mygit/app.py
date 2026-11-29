@@ -13,54 +13,61 @@ import os
 
 from rich.ansi import AnsiDecoder
 from rich.syntax import Syntax
+from rich.table import Table
 from rich.text import Text
 
 from .config import load_effective_config, project_config_path, set_default_branch
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
 
-HELP_TEXT = """\
-[bold]mygit — keybindings[/bold]
+HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("Global", [
+        ("1..4", "focus panels in order (numbers in panel titles; order can be changed per project with first_panel in mygit.toml)"),
+        ("j / k", "move down / up in lists (arrow keys work too); scroll in Diff/Graph"),
+        ("tab", "cycle panels"),
+        ("r", "refresh"),
+        ("?", "this help"),
+        ("q", "quit"),
+    ]),
+    ("[1] Files panel", [
+        ("space", "stage / unstage selected file (stages conflicts as resolved)"),
+        ("a / u", "stage all / unstage all"),
+        ("c", "commit staged changes (prompts for message)"),
+        ("enter", "diff file against HEAD"),
+    ]),
+    ("[2] Branches panel", [
+        ("enter", "switch to selected branch"),
+        ("n", "create new branch (start point prefilled with the selected branch; switches to it unless switch_on_create=false)"),
+        ("m", "merge selected branch into the current branch (--no-ff if merge_no_ff is set)"),
+        ("d", "delete selected branch (git branch -d; fails if unmerged)"),
+        ("D", "force delete selected branch (git branch -D; asks y/N first)"),
+        ("arrows/j/k", "live-update the Diff panel: selected branch vs default branch (blank when the default is selected)"),
+        ("g", "diff current branch vs default branch"),
+        ("S", "set selected branch as the user-level default branch"),
+        ("A", "abort an in-progress merge"),
+    ]),
+    ("[3] Commits panel", [
+        ("3 again", "while in this section: toggle Commits list / Graph view (the section follows the branch selected in Branches, shown as '@ ref' in the title)"),
+        ("arrows/j/k/enter", "live-update the Diff panel with the selected commit's diff against its parent"),
+        ("d", "diff selected commit vs current branch"),
+    ]),
+    ("[4] Diff panel", [
+        ("arrows/j/k", "scroll"),
+    ]),
+    ("Note", [
+        ("", "on startup, branches-first projects (first_panel = \"branches\" in mygit.toml) show the current-vs-default branch diff instead of the latest commit diff"),
+    ]),
+]
 
-[bold]Global[/bold]
-  1..4        focus panels in order (numbers in panel titles; the order can be
-              changed per project with first_panel in mygit.toml)
-  j / k       move down / up in lists (arrow keys work too); scroll in Diff
-  tab         cycle panels        r   refresh
-  ?           this help           q   quit
 
-[bold][1] Files panel[/bold]
-  space       stage / unstage selected file (stages conflicts as resolved)
-  a / u       stage all / unstage all
-  c           commit staged changes (prompts for message)
-  enter       diff file against HEAD
-
-[bold][2] Branches panel[/bold]
-  enter       switch to selected branch
-  n           create new branch (start point prefilled with the selected
-              branch; switches to it unless switch_on_create=false)
-  m           merge selected branch into the current branch (--no-ff if
-              merge_no_ff is set, i.e. always create a merge commit)
-  d           delete selected branch (git branch -d; fails if unmerged)
-  D           force delete selected branch (git branch -D; asks y/N first)
-  navigating (arrows/j/k) live-update the Diff panel with the selected
-              branch vs the default branch (blank when the default is selected)
-  g           diff current branch vs default branch
-  S           set selected branch as the user-level default branch
-  A           abort an in-progress merge
-
-[bold][3] Commits panel[/bold]
-  press 3 again while in this section to toggle Commits list / Graph view
-  the list/graph follows the branch selected in Branches ('@ ref' in title)
-  focusing/navigating (arrows/j/k/enter) live-updates the Diff panel with
-              the selected commit's diff against its parent
-  d           diff selected commit vs current branch
-
-On startup, branches-first projects (first_panel = "branches" in mygit.toml)
-show the current-vs-default branch diff instead of the latest commit diff.
-
-[bold][4] Diff panel[/bold]
-  arrows/j/k  scroll
-"""
+def build_help_table() -> Table:
+    table = Table(box=None, pad_edge=False, expand=False, show_header=True, header_style="bold")
+    table.add_column("Key", style="bold cyan", no_wrap=True)
+    table.add_column("Action")
+    for section, rows in HELP_SECTIONS:
+        table.add_row(f"[bold]{section}[/bold]", "")
+        for key, desc in rows:
+            table.add_row(key, desc)
+    return table
 
 
 class CommitsList(ListView):
@@ -124,7 +131,7 @@ class HelpScreen(ModalScreen[None]):
     ]
 
     def compose(self) -> ComposeResult:
-        yield Static(HELP_TEXT, id="help-box")
+        yield Static(build_help_table(), id="help-box")
 
     def action_close(self) -> None:
         self.dismiss()
@@ -180,7 +187,7 @@ class MygitApp(App[None]):
         border: round $accent; background: $surface;
     }
     #help-box {
-        width: 72; height: auto; max-height: 90%;
+        width: auto; max-width: 96%; height: auto; max-height: 90%;
         padding: 1 2; border: round $accent; background: $surface;
     }
     #confirm-box {

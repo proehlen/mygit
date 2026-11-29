@@ -685,6 +685,18 @@ def test_left_column_scales_with_terminal_width(repo_path, config_env):
     run(main())
 
 
+def test_help_is_a_two_column_table():
+    from rich.table import Table
+
+    from mygit.app import build_help_table
+
+    table = build_help_table()
+    assert isinstance(table, Table)
+    assert len(table.columns) == 2  # Key | Action: descriptions wrap in their own column
+    assert table.columns[0].no_wrap  # keys never wrap
+    assert len(table.rows) > 10
+
+
 def test_help_screen_opens_and_closes(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
