@@ -22,6 +22,8 @@ class FileStatus:
 class Branch:
     name: str
     current: bool = False
+    ahead: int | None = None  # commits ahead of the default remote's ref (if it exists)
+    behind: int | None = None
 
 
 @dataclass
@@ -119,7 +121,7 @@ class GitRepo:
         return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
 
     # ----------------------------------------------------------------- branches
-    def branches(self) -> list[Branch]:
+    def branches(self, remote: str | None = None) -> list[Branch]:
         proc = self._run(
             "for-each-ref",
             "refs/heads",
@@ -130,8 +132,44 @@ class GitRepo:
             if not line.strip():
                 continue
             name, _, head = line.partition("\t")
-            result.append(Branch(name=name, current=head.strip() == "*"))
+            branch = Branch(name=name, current=head.strip() == "*")
+            if remote:
+                branch.ahead, branch.behind = self.ahead_behind(name, remote)
+            result.append(branch)
         return result
+
+    # ----------------------------------------------------------------- remotes
+    def remotes(self) -> list[str]:
+        return [r for r in self._run("remote").stdout.splitlines() if r.strip()]
+
+    def has_remote(self, name: str) -> bool:
+        return name in self.remotes()
+
+    def fetch(self, remote: str) -> tuple[bool, str]:
+        proc = self._run("fetch", remote, check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
+    def ahead_behind(self, branch: str, remote: str) -> tuple[int | None, int | None]:
+        """(ahead, behind) of a local branch vs refs/remotes/<remote>/<branch>;
+        (None, None) if the remote ref does not exist."""
+        ref = f"refs/remotes/{remote}/{branch}"
+        if self._run("rev-parse", "--verify", "--quiet", ref, check=False).returncode != 0:
+            return None, None
+        proc = self._run(
+            "rev-list", "--left-right", "--count", f"{branch}...{ref}", check=False
+        )
+        if proc.returncode != 0:
+            return None, None
+        left, _, right = proc.stdout.strip().partition("\t")
+        return int(left or 0), int(right or 0)
+
+    def push(self, remote: str, branch: str) -> tuple[bool, str]:
+        proc = self._run("push", "-u", remote, branch, check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
+    def pull(self, remote: str, branch: str) -> tuple[bool, str]:
+        proc = self._run("pull", remote, branch, check=False)
+        return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
 
     def branch_exists(self, name: str) -> bool:
         return (

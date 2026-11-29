@@ -11,6 +11,7 @@ from .config import (
     get_default_branch,
     set_default_branch,
     set_diff_colors,
+    set_default_remote,
     set_merge_no_ff,
     set_switch_on_create,
 )
@@ -49,6 +50,11 @@ def main(argv: list[str] | None = None) -> int:
         help="set user-level switch_on_create: 'true' (default) switches to a "
         "newly created branch immediately, and exit",
     )
+    parser.add_argument(
+        "--set-default-remote",
+        metavar="NAME",
+        help="set the default remote (default: origin) in the user config and exit",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -74,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.set_switch_on_create:
         set_switch_on_create(args.set_switch_on_create == "true")
         print(f"switch_on_create set to {args.set_switch_on_create == 'true'}")
+        return 0
+
+    if args.set_default_remote:
+        set_default_remote(args.set_default_remote)
+        print(f"default_remote set to {args.set_default_remote}")
         return 0
 
     from .app import MygitApp

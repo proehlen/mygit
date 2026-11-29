@@ -42,6 +42,7 @@ Run the tests with `uv run pytest`.
 | `g` | Branches | diff current branch vs default branch |
 | `S` | Branches | set selected branch as the user-level default branch |
 | `A` | Branches | abort an in-progress merge |
+| `p` / `P` | Branches | pull / push the **active** branch from/to the default remote (confirmation dialog if another branch is selected; failures shown in a dialog) |
 | `d` | Commits / Files | diff selected commit/file vs HEAD |
 | `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
 | — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch; HEAD before any branch selection) |
@@ -98,6 +99,24 @@ pattern). To create without switching:
 ```sh
 uv run mygit --set-switch-on-create false   # user-level config only
 ```
+
+## Remotes: fetch, ahead/behind, push/pull
+
+The **default remote** (`default_remote`, default `"origin"`) is used for
+fetch/push/pull and the `↑n`/`↓n` ahead/behind markers shown next to branches
+that exist on that remote. Precedence: project `mygit.toml` > user config >
+`"origin"`. Set user-level with:
+
+```sh
+uv run mygit --set-default-remote upstream
+```
+
+mygit fetches the default remote on startup and after checkout/merge/
+create/delete/push/pull (only if the remote exists in the repo). `p` pulls and
+`P` pushes the **active** branch; if a different branch is selected, a
+confirmation dialog explains this first. Push/pull failures (e.g. merge
+conflicts, rejected pushes) are shown in a dialog — resolve them with git
+outside mygit, then `r` to refresh.
 
 ## Project configuration
 

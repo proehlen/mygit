@@ -20,6 +20,8 @@ Known keys:
   (two parents) when merging instead of fast-forwarding when possible.
 - ``switch_on_create`` (bool, default ``true``) — after creating a branch via
   `n`, switch to it immediately (like `git switch -c`). User-level only.
+- ``default_remote`` (str, default ``"origin"``) — the remote used for
+  fetch/push/pull and ahead/behind display.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ PROJECT_CONFIG_NAME = "mygit.toml"
 
 # keys a project-level mygit.toml is allowed to override (user-level only keys
 # like diff_colors are deliberately excluded)
-PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff")
+PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff", "default_remote")
 
 DEFAULTS = {
     "default_branch": DEFAULT_BRANCH,
@@ -46,6 +48,7 @@ DEFAULTS = {
     "diff_colors": "theme",
     "merge_no_ff": False,
     "switch_on_create": True,
+    "default_remote": "origin",
 }
 
 
@@ -129,6 +132,19 @@ def get_switch_on_create() -> bool:
 def set_switch_on_create(enabled: bool) -> None:
     cfg = load_config()
     cfg["switch_on_create"] = bool(enabled)
+    save_config(cfg)
+
+
+def get_default_remote() -> str:
+    return str(load_config().get("default_remote") or "origin")
+
+
+def set_default_remote(name: str) -> None:
+    name = name.strip()
+    if not name:
+        raise ValueError("remote name must not be empty")
+    cfg = load_config()
+    cfg["default_remote"] = name
     save_config(cfg)
 
 

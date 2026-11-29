@@ -44,6 +44,8 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("g", "diff current branch vs default branch"),
         ("S", "set selected branch as the user-level default branch"),
         ("A", "abort an in-progress merge"),
+        ("p", "pull the ACTIVE branch from the default remote (asks first if another branch is selected)"),
+        ("P", "push the ACTIVE branch to the default remote (asks first if another branch is selected); errors shown in a dialog"),
     ]),
     ("[3] Commits panel", [
         ("3 again", "while in this section: toggle Commits list / Graph view (the section follows the branch selected in Branches, shown as '@ ref' in the title)"),
@@ -139,6 +141,35 @@ class HelpScreen(ModalScreen[None]):
         self.dismiss()
 
 
+class InfoScreen(ModalScreen[None]):
+    """Scrollable message dialog (e.g. push/pull errors); q/esc/enter close."""
+
+    BINDINGS = [
+        Binding("q", "close", show=False),
+        Binding("escape", "close", show=False),
+        Binding("enter", "close", show=False),
+    ]
+
+    def __init__(self, title: str, text: str):
+        super().__init__()
+        self._title = title
+        self._text = text
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="info-box"):
+            yield Label(self._title, id="info-title", markup=False)
+            yield RichLog(id="info-text", wrap=True, auto_scroll=False, max_lines=1000)
+
+    def on_mount(self) -> None:
+        log = self.query_one("#info-text", RichLog)
+        for line in self._text.splitlines() or [""]:
+            log.write(Text(line))
+        log.scroll_home(animate=False)
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+
 class ConfirmScreen(ModalScreen[bool]):
     """Yes/No confirmation modal; y/enter confirm, n/escape cancel."""
 
@@ -183,7 +214,12 @@ class MygitApp(App[None]):
     ListView, RichLog { height: 1fr; background: transparent; }
     #commits-view { height: 1fr; }
     #graph { display: none; }
-    TextPrompt, ConfirmScreen, HelpScreen { align: center middle; }
+    TextPrompt, ConfirmScreen, HelpScreen, InfoScreen { align: center middle; }
+    #info-box {
+        width: 90; max-width: 96%; height: auto; max-height: 80%;
+        padding: 1 2; border: round $accent; background: $surface;
+    }
+    #info-text { height: auto; max-height: 24; }
     #prompt-box {
         width: 62; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
@@ -220,6 +256,8 @@ class MygitApp(App[None]):
         Binding("g", "diff_default", "Diff default", show=False),
         Binding("S", "branch_set_default", "Set default", show=False),
         Binding("A", "merge_abort", "Abort merge", show=False),
+        Binding("p", "branch_pull", "Pull", show=False),
+        Binding("P", "branch_push", "Push", show=False),
         # vim-style navigation: j/k move in lists, scroll in the diff panel
         Binding("j", "move_down", show=False),
         Binding("k", "move_up", show=False),
@@ -234,6 +272,7 @@ class MygitApp(App[None]):
         self.config = load_effective_config(self.repo.root)
         # "git" mode: diffs are rendered with the machine's git color config
         self.repo.color = self.config["diff_colors"] == "git"
+        self.default_remote = self.config["default_remote"]
         self.default_branch = self.config["default_branch"]
         order = list(self.DEFAULT_PANEL_ORDER)
         first = self.config.get("first_panel", "files")
@@ -295,9 +334,21 @@ class MygitApp(App[None]):
             and self.repo.branch_exists(self.default_branch)
         )
         self.refresh_all()
+        self._maybe_fetch()
         self._startup_diff()
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
         self.call_after_refresh(self._finish_startup)
+
+    def _maybe_fetch(self) -> None:
+        """Fetch the default remote if it exists in this repo (never blocks on error)."""
+        if not self.repo.has_remote(self.default_remote):
+            return
+        ok, out = self.repo.fetch(self.default_remote)
+        if ok:
+            self._log(f"fetched {self.default_remote}")
+        else:
+            self._log(f"fetch {self.default_remote} failed: {out}", "red")
+        self.refresh_all()
 
     def _finish_startup(self) -> None:
         self._startup_done = True
@@ -349,7 +400,7 @@ class MygitApp(App[None]):
         merging = "yes" if self.repo.is_merging() else "no"
         self.sub_title = (
             f"{self.repo.path}  |  branch: {branch}  |  default: {self.default_branch}"
-            f"  |  merging: {merging}"
+            f"  |  remote: {self.default_remote}  |  merging: {merging}"
         )
         self._refresh_files()
         self._refresh_branches()
@@ -408,9 +459,15 @@ class MygitApp(App[None]):
         prev = getattr(lv.highlighted_child, "branch", None)
         prev_name = prev.name if prev is not None else None
         lv.remove_children()
-        for b in self.repo.branches():
+        remote = self.default_remote if self.repo.has_remote(self.default_remote) else None
+        for b in self.repo.branches(remote=remote):
             marker = "*" if b.current else " "
             suffix = "  [default]" if b.name == self.default_branch else ""
+            if b.ahead is not None:
+                if b.ahead:
+                    suffix += f"  ↑{b.ahead}"
+                if b.behind:
+                    suffix += f"  ↓{b.behind}"
             item = ListItem(Label(f"{marker} {b.name}{suffix}", markup=False))
             item.branch = b
             item.row_text = f"{marker} {b.name}{suffix}"
@@ -664,6 +721,7 @@ class MygitApp(App[None]):
         except GitError as exc:
             self._log(f"checkout failed: {exc}", "red")
         self.refresh_all()
+        self._maybe_fetch()
 
     def action_branch_new(self) -> None:
         if self._panel() != "branches":
@@ -684,6 +742,7 @@ class MygitApp(App[None]):
             except GitError as exc:
                 self._log(f"could not create branch: {exc}", "red")
             self.refresh_all()
+            self._maybe_fetch()
 
         def after_name(name: str | None) -> None:
             if not name or not name.strip():
@@ -723,6 +782,48 @@ class MygitApp(App[None]):
                     "bold yellow",
                 )
         self.refresh_all()
+        self._maybe_fetch()
+
+    # ---- push / pull (act on the ACTIVE branch) ------------------------------
+    def action_branch_push(self) -> None:
+        if self._panel() != "branches":
+            return
+        self._push_pull("push")
+
+    def action_branch_pull(self) -> None:
+        if self._panel() != "branches":
+            return
+        self._push_pull("pull")
+
+    def _push_pull(self, kind: str) -> None:
+        current = self.repo.current_branch
+        selected = getattr(self._selected("branches"), "branch", None)
+
+        def run() -> None:
+            if kind == "push":
+                ok, out = self.repo.push(self.default_remote, current)
+            else:
+                ok, out = self.repo.pull(self.default_remote, current)
+            if ok:
+                self._log(f"{kind} {current} {'to' if kind == 'push' else 'from'} "
+                          f"{self.default_remote}: ok", "green")
+            else:
+                self._log(f"{kind} {current} failed — see dialog", "red")
+                self.push_screen(InfoScreen(f"{kind} {current} failed", out))
+            self._maybe_fetch()
+            self.refresh_all()
+
+        if selected is not None and selected.name != current:
+            self.push_screen(
+                ConfirmScreen(
+                    f"Selected branch '{selected.name}' is not the active branch. "
+                    f"{kind.capitalize()} applies to the active branch '{current}'. "
+                    f"Proceed with '{current}'?"
+                ),
+                lambda ok: run() if ok else None,
+            )
+        else:
+            run()
 
     def action_merge_abort(self) -> None:
         if self._panel() != "branches":
@@ -793,6 +894,7 @@ class MygitApp(App[None]):
             if not force:
                 self._log("if it has unmerged changes, force delete with D", "yellow")
         self.refresh_all()
+        self._maybe_fetch()
 
     # ---- diffs ------------------------------------------------------------
     def _diff_context(self) -> None:

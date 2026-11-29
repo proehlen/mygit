@@ -1,0 +1,158 @@
+import asyncio
+import subprocess
+
+import pytest
+from textual.widgets import Label, ListView
+
+from mygit.app import MygitApp
+from mygit.config import load_effective_config, set_default_remote
+
+
+def git(repo, *args, check=True):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=check, capture_output=True, text=True
+    )
+
+
+def commit_file(repo, name, content, message):
+    (repo / name).write_text(content)
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", message)
+
+
+@pytest.fixture
+def remote_env(tmp_path, monkeypatch):
+    """A repo with a local bare 'origin' remote; returns (repo_path, remote_path)."""
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main", ".")
+    git(repo, "config", "user.email", "t@t")
+    git(repo, "config", "user.name", "t")
+    commit_file(repo, "a.txt", "one\n", "init")
+    git(repo, "remote", "add", "origin", str(remote))
+    git(repo, "push", "-qu", "origin", "main")
+    return repo, remote
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_ahead_behind_displayed_after_fetch(remote_env):
+    repo, remote = remote_env
+    # add a commit on the remote side via a second clone
+    clone = remote.parent / "clone"
+    subprocess.run(["git", "clone", "-q", str(remote), str(clone)], check=True)
+    git(clone, "config", "user.email", "t@t")
+    git(clone, "config", "user.name", "t")
+    commit_file(clone, "r.txt", "remote\n", "remote commit")
+    git(clone, "push", "-q", "origin", "main")
+    # local commit -> ahead 1
+    commit_file(repo, "l.txt", "local\n", "local commit")
+
+    async def main():
+        app = MygitApp(str(repo))  # startup fetches origin
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            branches = app.query_one("#branches", ListView)
+            row = branches.children[0].row_text
+            assert "↑1" in row and "↓1" in row, row
+            assert "origin" in app.sub_title
+
+    run(main())
+
+
+def test_push_active_branch_and_pull(remote_env):
+    repo, remote = remote_env
+    commit_file(repo, "l.txt", "local\n", "local commit")
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            # selected == active (main) -> no confirm dialog, straight push
+            await pilot.press("P")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            pushed = git(remote, "log", "-1", "--pretty=%s", "main").stdout.strip()
+            assert pushed == "local commit"
+            # pull with nothing new -> ok
+            await pilot.press("p")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_push_asks_confirmation_when_other_branch_selected(remote_env):
+    repo, remote = remote_env
+    git(repo, "checkout", "-qb", "feature")
+    git(repo, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature" (main is active)
+            await pilot.pause()
+            await pilot.press("P")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            label = str(app.screen.query_one("#confirm-label", Label).render())
+            assert "feature" in label and "main" in label
+            await pilot.press("n")  # abort: nothing pushed
+            await pilot.pause()
+            assert git(remote, "rev-parse", "--verify", "-q", "refs/heads/feature", check=False).returncode != 0
+            await pilot.press("P")
+            await pilot.pause()
+            await pilot.press("y")  # confirm: pushes ACTIVE branch (main)
+            await pilot.pause()
+            assert git(remote, "rev-parse", "--verify", "-q", "refs/heads/feature", check=False).returncode != 0
+            assert git(remote, "rev-parse", "--verify", "-q", "refs/heads/main", check=False).returncode == 0
+
+    run(main())
+
+
+def test_pull_conflict_shows_dialog(remote_env):
+    repo, remote = remote_env
+    clone = remote.parent / "clone"
+    subprocess.run(["git", "clone", "-q", str(remote), str(clone)], check=True)
+    git(clone, "config", "user.email", "t@t")
+    git(clone, "config", "user.name", "t")
+    commit_file(clone, "a.txt", "remote\n", "remote change")
+    git(clone, "push", "-q", "origin", "main")
+    commit_file(repo, "a.txt", "local\n", "local change")  # diverged, uncommitted? no - committed
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("P")  # push local main first (will be rejected? no - diverged) 
+            await pilot.pause()
+            # push will fail (non-fast-forward) -> InfoScreen
+            if app.screen.__class__.__name__ == "InfoScreen":
+                await pilot.press("q")
+                await pilot.pause()
+            await pilot.press("p")  # pull -> merge conflict -> InfoScreen
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "InfoScreen"
+            title = str(app.screen.query_one("#info-title", Label).render())
+            assert "pull" in title.lower()
+            await pilot.press("q")
+
+    run(main())
+
+
+def test_default_remote_precedence(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
+    set_default_remote("upstream")
+    assert load_effective_config(str(tmp_path))["default_remote"] == "upstream"
+    (tmp_path / "mygit.toml").write_text('default_remote = "fork"\n')
+    assert load_effective_config(str(tmp_path))["default_remote"] == "fork"
