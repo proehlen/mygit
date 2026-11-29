@@ -230,10 +230,10 @@ class MygitApp(App[None]):
         padding: 1 2; border: round $accent; background: $surface;
     }
     #confirm-box {
-        width: 70; height: auto; padding: 1 2;
+        width: 80; max-width: 96%; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
     }
-    #confirm-label { height: auto; }
+    #confirm-label { width: 100%; height: auto; }
     """
 
     BINDINGS = [
