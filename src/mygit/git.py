@@ -151,14 +151,18 @@ class GitRepo:
         return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
 
     # ------------------------------------------------------------------ commits
-    def commits(self, limit: int = 500) -> list[Commit]:
+    def commits(self, ref: str = "HEAD", limit: int = 500) -> list[Commit]:
         if not self.has_commits():
             return []
         proc = self._run(
             "log",
             f"-n{limit}",
             "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s",
+            ref,
+            check=False,
         )
+        if proc.returncode != 0:
+            return []
         result: list[Commit] = []
         for line in proc.stdout.splitlines():
             if not line.strip():
@@ -172,10 +176,10 @@ class GitRepo:
             )
         return result
 
-    def log_graph(self, limit: int = 500) -> str:
-        """ASCII commit graph of the current branch (lazygit-style log view)."""
+    def log_graph(self, ref: str = "HEAD", limit: int = 500) -> str:
+        """ASCII commit graph of a ref (lazygit-style log view)."""
         proc = self._run(
-            "log", "--graph", "--oneline", "--decorate", f"-n{limit}", check=False
+            "log", "--graph", "--oneline", "--decorate", f"-n{limit}", ref, check=False
         )
         return proc.stdout if proc.returncode == 0 else proc.stderr
 

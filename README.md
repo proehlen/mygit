@@ -44,6 +44,7 @@ Run the tests with `uv run pytest`.
 | `A` | Branches | abort an in-progress merge |
 | `d` | Commits / Files | diff selected commit/file vs HEAD |
 | `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
+| — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch; HEAD before any branch selection) |
 | `enter` / arrows / `j` `k` | Commits | live-updates Diff panel with the commit's diff vs its parent |
 | `j` / `k` / arrows | Diff | scroll |
 

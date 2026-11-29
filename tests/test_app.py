@@ -66,8 +66,9 @@ def test_switch_branch_via_enter(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            await pilot.press("2")  # focus branches
-            await pilot.press("enter")  # first branch is "feature" (alphabetical)
+            await pilot.press("2")  # focus branches (current branch "main" highlighted)
+            await pilot.press("up")  # highlight "feature"
+            await pilot.press("enter")
             await pilot.pause()
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
 
@@ -85,17 +86,17 @@ def test_create_branch_via_prompt(repo_path, config_env):
             await pilot.press(*"topic")
             await pilot.press("enter")  # submit name
             await pilot.pause()
-            # start point is prefilled with the selected branch ("feature")
+            # start point is prefilled with the selected branch ("main", the current one)
             from textual.widgets import Input
 
-            assert app.screen.query_one("#prompt-input", Input).value == "feature"
+            assert app.screen.query_one("#prompt-input", Input).value == "main"
             await pilot.press("enter")  # accept prefilled base
             await pilot.pause()
             assert "topic" in git(repo_path, "branch", "--list").stdout
             # created from the selected branch and switched to (default)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "topic"
             assert git(repo_path, "rev-parse", "topic").stdout.strip() == git(
-                repo_path, "rev-parse", "feature"
+                repo_path, "rev-parse", "main"
             ).stdout.strip()
 
     run(main())
@@ -131,7 +132,8 @@ def test_merge_branch_via_key(repo_path, config_env):
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
-            await pilot.press("m")  # merge "feature" (first) into main
+            await pilot.press("up")  # highlight "feature"
+            await pilot.press("m")  # merge "feature" into main
             await pilot.pause()
             assert os.path.exists(repo_path / "f.txt")  # fast-forwarded
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
@@ -144,12 +146,56 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            await pilot.press("2")  # focusing branches auto-shows feature vs main
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature" (current "main" starts highlighted)
             await pilot.pause()
             diff = app.query_one("#diff")
             content = "\n".join(strip.text for strip in diff.lines)
             assert "f.txt" in content
             assert app.query_one("#diffpanel").border_title.startswith("[4] Diff: main...feature")
+
+    run(main())
+
+
+def test_commits_follow_selected_branch(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+            title = lambda: app.query_one("#commitspanel").border_title
+            # before any branch selection: current branch (main, 1 commit)
+            assert [i.row_text.split(" ", 1)[1] for i in commits.children] == ["init"]
+            assert title() == "[3] Commits"
+            # selecting "feature" in Branches retargets the Commits section
+            await pilot.press("2")  # main (current) highlighted, commits unchanged
+            await pilot.pause()
+            assert commits.children[0].commit.subject == "init"
+            await pilot.press("k")  # highlight "feature"
+            await pilot.pause()
+            assert commits.children[0].commit.subject == "feature work"
+            assert len(commits.children) == 2
+            assert title() == "[3] Commits @ feature"
+            # graph view follows too
+            await pilot.press("3")
+            await pilot.pause()
+            await pilot.press("3")  # toggle to graph
+            await pilot.pause()
+            assert title() == "[3] Graph @ feature"
+            graph_text = "\n".join(s.text for s in app.query_one("#graph").lines)
+            assert "feature work" in graph_text
+            # selecting main again retargets (main == current, no @ marker)
+            await pilot.press("2")
+            await pilot.press("j")  # highlight main
+            await pilot.pause()
+            assert commits.children[0].commit.subject == "init"
+            assert title() == "[3] Graph"  # still in graph view, now of main
+            graph_text = "\n".join(s.text for s in app.query_one("#graph").lines)
+            assert "feature work" not in graph_text
+            await pilot.press("3")  # focus section (still graph view)
+            await pilot.press("3")  # toggle back to the list view
+            await pilot.pause()
+            assert title() == "[3] Commits"
 
     run(main())
 
@@ -334,6 +380,7 @@ def test_merge_conflict_flow(repo_path, config_env):
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
+            await pilot.press("up")
             await pilot.press("m")  # conflicting merge
             await pilot.pause()
             mh = subprocess.run(
@@ -417,6 +464,7 @@ def test_project_config_branches_first(repo_path, config_env):
             await pilot.pause()
             assert app.focused.id == "branches"
             # branch actions still work from the branches panel
+            await pilot.press("up")  # highlight "feature"
             await pilot.press("enter")
             await pilot.pause()
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
@@ -453,16 +501,16 @@ def test_jk_and_arrows_navigate_lists(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            await pilot.press("2")  # branches: feature, main
+            await pilot.press("2")  # branches: feature, main; current (main) highlighted
             branches = app.query_one("#branches", ListView)
-            assert branches.index == 0
-            await pilot.press("j")
-            await pilot.pause()
             assert branches.index == 1
             await pilot.press("j")  # clamped at the end
             await pilot.pause()
             assert branches.index == 1
             await pilot.press("k")
+            await pilot.pause()
+            assert branches.index == 0
+            await pilot.press("k")  # clamped at the start
             await pilot.pause()
             assert branches.index == 0
             await pilot.press("down")  # arrow keys still work
@@ -486,6 +534,7 @@ def test_merge_no_ff_via_config(repo_path, tmp_path, monkeypatch):
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("2")
+            await pilot.press("up")
             await pilot.press("m")  # merge feature into main with --no-ff
             await pilot.pause()
             parents = git(
@@ -510,6 +559,7 @@ def test_git_diff_colors_mode(repo_path, tmp_path, monkeypatch):
             raw = app.repo.diff_branch_vs_default("feature", "main")
             assert "\x1b[" in raw  # ANSI from the machine's git config
             await pilot.press("2")
+            await pilot.press("k")
             await pilot.pause()
             title = app.query_one("#diffpanel").border_title
             assert title == "[4] Diff: main...feature"
@@ -532,9 +582,11 @@ def test_navigating_branches_live_updates_diff(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            await pilot.press("2")  # branches: feature, main
+            await pilot.press("2")  # current branch main starts highlighted -> blank diff
             await pilot.pause()
-            # feature (index 0) -> diff vs default branch main
+            assert app.query_one("#diffpanel").border_title == "[4] Diff"
+            await pilot.press("k")  # highlight feature -> diff vs default branch main
+            await pilot.pause()
             assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
             diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in diff_text
@@ -547,7 +599,7 @@ def test_navigating_branches_live_updates_diff(repo_path, config_env):
             await pilot.press("k")
             await pilot.press("3")
             await pilot.pause()
-            latest = app.repo.commits()[0]
+            latest = app.query_one("#commits", ListView).children[0].commit  # selected branch's latest
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
             await pilot.press("2")
             await pilot.pause()

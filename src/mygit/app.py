@@ -50,6 +50,7 @@ HELP_TEXT = """\
 
 [bold][3] Commits panel[/bold]
   press 3 again while in this section to toggle Commits list / Graph view
+  the list/graph follows the branch selected in Branches ('@ ref' in title)
   focusing/navigating (arrows/j/k/enter) live-updates the Diff panel with
               the selected commit's diff against its parent
   d           diff selected commit vs current branch
@@ -235,6 +236,7 @@ class MygitApp(App[None]):
         self._startup_branch_diff = False
         self._startup_done = False
         self._commits_view = "list"  # or "graph"
+        self._branches_selected_name: str | None = None
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
@@ -410,7 +412,8 @@ class MygitApp(App[None]):
             # current branch; on the initial build, select the first row
             names = [getattr(i, "branch", None) and i.branch.name for i in lv.children]
             if prev_name is None:
-                target = 0
+                # initial build: highlight the current branch
+                target = names.index(self.repo.current_branch) if self.repo.current_branch in names else 0
             elif prev_name in names:
                 target = names.index(prev_name)
             elif self.repo.current_branch in names:
@@ -418,11 +421,26 @@ class MygitApp(App[None]):
             else:
                 target = 0
             self._select(lv, target)
+            # the selected branch drives the Commits/Graph section
+            self._branches_selected_name = names[target]
+
+    def _commits_ref(self) -> str:
+        """The branch the Commits/Graph section shows: the selected branch, else HEAD."""
+        return self._branches_selected_name or self.repo.current_branch
+
+    def _update_commits_title(self) -> None:
+        num = self.panel_keys["commits"]
+        view = "Graph" if self._commits_view == "graph" else "Commits"
+        ref = self._commits_ref()
+        suffix = f" @ {ref}" if ref != self.repo.current_branch else ""
+        self.query_one("#commitspanel", Panel).border_title = f"[{num}] {view}{suffix}"
 
     def _refresh_commits(self) -> None:
         lv = self.query_one("#commits", ListView)
+        ref = self._commits_ref()
+        commits = self.repo.commits(ref)
         lv.remove_children()
-        for c in self.repo.commits():
+        for c in commits:
             item = ListItem(
                 Label(f"[b]{c.short}[/b] {c.subject}"),
                 Label(f"[dim]{c.author} · {c.relative}[/dim]"),
@@ -430,10 +448,11 @@ class MygitApp(App[None]):
             item.commit = c
             item.row_text = f"{c.short} {c.subject}"
             lv.append(item)
-        if not self.repo.commits():
+        if not commits:
             lv.append(ListItem(Label("(no commits yet)", markup=False)))
         if lv.children:
             self._select(lv, 0)
+        self._update_commits_title()
 
     # ---------------------------------------------------------------- actions
     def action_quit_app(self) -> None:
@@ -457,27 +476,25 @@ class MygitApp(App[None]):
             self.query_one(f"#{target}", Widget).focus()
 
     def _toggle_commits_view(self) -> None:
-        num = self.panel_keys["commits"]
-        panel = self.query_one("#commitspanel", Panel)
         if self._commits_view == "list":
             self._commits_view = "graph"
             self.query_one("#commits", ListView).display = False
             graph = self.query_one("#graph", RichLog)
             graph.display = True
             self._render_graph(graph)
-            panel.border_title = f"[{num}] Graph"
+            self._update_commits_title()
             graph.focus()
         else:
             self._commits_view = "list"
             self.query_one("#graph", RichLog).display = False
             commits = self.query_one("#commits", ListView)
             commits.display = True
-            panel.border_title = f"[{num}] Commits"
+            self._update_commits_title()
             commits.focus()
 
     def _render_graph(self, graph: RichLog) -> None:
         graph.clear()
-        text = self.repo.log_graph()
+        text = self.repo.log_graph(self._commits_ref())
         if self.repo.color:
             decoder = AnsiDecoder()
             for line in text.splitlines():
@@ -528,8 +545,8 @@ class MygitApp(App[None]):
     def _on_highlighted(self, event: ListView.Highlighted) -> None:
         # moving through a list live-updates the diff panel (lazygit-style)
         if event.list_view.id == "commits":
-            if self._startup_branch_diff and self._panel() != "commits":
-                return  # startup highlight echo; keep the branch-vs-default diff
+            if self._panel() != "commits" and (self._startup_branch_diff or self._startup_done):
+                return  # startup echo, or the user is in another panel (e.g. branches)
             commit = getattr(event.item, "commit", None)
             if commit is not None:
                 self._show_commit(commit)
@@ -539,6 +556,11 @@ class MygitApp(App[None]):
             branch = getattr(event.item, "branch", None)
             if branch is not None:
                 self._show_branch_diff(branch)
+                # the selected branch also drives the Commits/Graph section
+                self._branches_selected_name = branch.name
+                self._refresh_commits()
+                if self._commits_view == "graph":
+                    self._render_graph(self.query_one("#graph", RichLog))
 
     def _show_highlighted_commit(self) -> None:
         commit = getattr(self._selected("commits"), "commit", None)
