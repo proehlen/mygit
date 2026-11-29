@@ -79,6 +79,18 @@ mode, git is run with `-c color.ui=always` and its ANSI output is rendered
 directly in the Diff panel. Panel borders and the rest of the UI theme are
 unaffected either way.
 
+## Window title
+
+mygit sets the terminal window/tab title via the OSC 0 escape sequence
+(respected by kitty, alacritty, wezterm, iTerm2, and most other modern
+terminals). The title is a **user-level** preference (`title` in
+`~/.config/mygit/config.json`, default `"mygit"`); `{folder}` in the string
+is replaced with the repository folder name (basename of the repository root):
+
+```sh
+uv run mygit --set-title 'mygit: {folder}'
+```
+
 ## Merge behavior
 
 Like lazygit's no-fast-forward setting, mygit can always create a real **merge

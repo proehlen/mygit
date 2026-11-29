@@ -94,6 +94,35 @@ def test_merge_no_ff_user_and_project(tmp_path, monkeypatch):
     assert config.load_effective_config(str(tmp_path))["merge_no_ff"] is True
 
 
+def test_title_defaults_to_mygit(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    assert config.get_title() == "mygit"
+
+
+def test_set_title_user_level_only(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(cfg))
+    config.set_title("mygit: {folder}")
+    assert config.get_title() == "mygit: {folder}"
+    data = json.loads(cfg.read_text())
+    assert data["title"] == "mygit: {folder}"
+    # project mygit.toml must NOT override it (user-level only)
+    (tmp_path / "mygit.toml").write_text('title = "evil"\n')
+    assert config.load_project_config(str(tmp_path)) == {}
+    assert config.load_effective_config(str(tmp_path))["title"] == "mygit: {folder}"
+    with __import__("pytest").raises(ValueError):
+        config.set_title("   ")
+
+
+def test_invalid_title_falls_back_to_mygit(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(path))
+    path.write_text('{"title": ""}')
+    assert config.get_title() == "mygit"
+    path.write_text('{"title": 42}')
+    assert config.get_title() == "mygit"
+
+
 def test_switch_on_create_user_level_only(tmp_path, monkeypatch):
     monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
     assert config.get_switch_on_create() is True  # default: switch after create

@@ -276,6 +276,7 @@ class MygitApp(App[None]):
         self.default_remote = self.config["default_remote"]
         self.fetch_interval = int(self.config.get("fetch_interval", 180))
         self.default_branch = self.config["default_branch"]
+        self.title = self._window_title()
         order = list(self.DEFAULT_PANEL_ORDER)
         first = self.config.get("first_panel", "files")
         if first in order:
@@ -322,7 +323,21 @@ class MygitApp(App[None]):
                 )
         yield Footer()
 
+    def _window_title(self) -> str:
+        """Terminal window title: config ``title`` with ``{folder}`` expanded
+        to the repository folder name (basename of the repo root)."""
+        template = str(self.config.get("title") or "mygit")
+        folder = os.path.basename(self.repo.root.rstrip(os.sep)) or self.repo.root
+        title = template.replace("{folder}", folder)
+        # strip chars that would break or terminate the OSC escape sequence
+        return title.replace("\x1b", "").replace("\x07", "").replace("\x9c", "")
+
     def on_mount(self) -> None:
+        # set the terminal window/tab title (OSC 0; respected by kitty,
+        # alacritty, wezterm, etc.) — Textual only uses App.title in the Header
+        driver = getattr(self, "_driver", None)
+        if driver is not None:
+            driver.write(f"\x1b]0;{self.title}\x07")
         self.query_one("#log", RichLog).can_focus = False
         for panel_id, number in self.panel_keys.items():
             self.query_one(f"#{panel_id}panel", Panel).border_title = (

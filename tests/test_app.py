@@ -6,7 +6,7 @@ import pytest
 from textual.widgets import Label, ListView
 
 from mygit.app import MygitApp
-from mygit.config import get_default_branch
+from mygit.config import get_default_branch, set_title
 
 
 def git(repo, *args):
@@ -708,5 +708,40 @@ def test_help_screen_opens_and_closes(repo_path, config_env):
             await pilot.press("q")
             await pilot.pause()
             assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_window_title_defaults_to_mygit(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.title == "mygit"
+
+    run(main())
+
+
+def test_window_title_folder_placeholder(repo_path, config_env):
+    set_title("mygit: {folder}")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.title == "mygit: repo"
+
+    run(main())
+
+
+def test_window_title_strips_escape_chars(repo_path, config_env):
+    set_title("bad\x1b]0;evil\x07title")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.title == "bad]0;eviltitle"
+            assert "\x1b" not in app.title and "\x07" not in app.title
 
     run(main())

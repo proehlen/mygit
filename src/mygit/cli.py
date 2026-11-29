@@ -9,12 +9,14 @@ from . import __version__
 from .config import (
     DIFF_COLOR_MODES,
     get_default_branch,
+    get_title,
     set_default_branch,
     set_diff_colors,
     set_default_remote,
     set_fetch_interval,
     set_merge_no_ff,
     set_switch_on_create,
+    set_title,
 )
 from .git import GitError
 
@@ -63,6 +65,13 @@ def main(argv: list[str] | None = None) -> int:
         help="set the periodic background fetch interval in seconds "
         "(default: 180, 0 disables) and exit",
     )
+    parser.add_argument(
+        "--set-title",
+        metavar="TITLE",
+        help="set the terminal window title (default: mygit) in the user config "
+        "and exit; use {folder} for the repository folder name, "
+        "e.g. --set-title 'mygit: {folder}'",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -98,6 +107,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.set_fetch_interval is not None:
         set_fetch_interval(args.set_fetch_interval)
         print(f"fetch_interval set to {max(0, args.set_fetch_interval)}")
+        return 0
+
+    if args.set_title:
+        try:
+            set_title(args.set_title)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"title set to {get_title()}")
         return 0
 
     from .app import MygitApp

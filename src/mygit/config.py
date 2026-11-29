@@ -25,6 +25,10 @@ Known keys:
 - ``fetch_interval`` (int seconds, default ``180``) — periodic background
   fetch interval (VSCode's git.autofetchPeriod default); ``0`` disables the
   periodic fetch. Fetch always happens on startup and on manual refresh (r).
+- ``title`` (str, default ``"mygit"``) — terminal window/tab title, sent to
+  the terminal via the OSC 0 escape sequence (respected by kitty, alacritty,
+  wezterm, etc.). ``{folder}`` in the string is replaced with the repository
+  folder name (basename of the repo root). User-level only.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ DEFAULTS = {
     "switch_on_create": True,
     "default_remote": "origin",
     "fetch_interval": 180,
+    "title": "mygit",
 }
 
 
@@ -89,6 +94,8 @@ def load_config() -> dict:
         pass
     if cfg.get("diff_colors") not in DIFF_COLOR_MODES:
         cfg["diff_colors"] = "theme"
+    if not isinstance(cfg.get("title"), str) or not cfg["title"].strip():
+        cfg["title"] = "mygit"
     for bool_key in ("merge_no_ff", "switch_on_create"):
         if bool_key in cfg:
             cfg[bool_key] = _as_bool(cfg[bool_key])
@@ -167,6 +174,19 @@ def get_fetch_interval() -> int:
 def set_fetch_interval(seconds: int) -> None:
     cfg = load_config()
     cfg["fetch_interval"] = max(0, int(seconds))
+    save_config(cfg)
+
+
+def get_title() -> str:
+    return str(load_config().get("title") or "mygit")
+
+
+def set_title(title: str) -> None:
+    title = title.strip()
+    if not title:
+        raise ValueError("title must not be empty")
+    cfg = load_config()
+    cfg["title"] = title
     save_config(cfg)
 
 
