@@ -8,9 +8,21 @@ A lazygit-like terminal UI for git, built with [Textual](https://textual.textual
 uv run mygit [path-to-repo]     # defaults to the current directory
 ```
 
-Or just run `mygit` from any folder: it is installed as an editable uv tool
-(`uv tool install -e .`) with `~/.local/bin` on your PATH, so the `mygit`
-command always runs the code in this clone and picks up edits immediately.
+### Run `mygit` from any folder
+
+To get a `mygit` command that works from any directory and always runs the
+latest code in your clone (edits take effect on the next run, no reinstall),
+install it as an editable uv tool:
+
+```sh
+git clone <this-repo-url> mygit
+cd mygit
+uv tool install --editable .
+export PATH="$HOME/.local/bin:$PATH"   # uv installs the `mygit` binary here
+```
+
+Now `mygit` from any folder runs the code in `~/mygit` (or wherever you
+cloned it).
 
 Run the tests with `uv run pytest`.
 
