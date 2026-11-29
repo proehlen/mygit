@@ -286,7 +286,7 @@ class MygitApp(App[None]):
         self._startup_done = False
         self._commits_view = "list"  # or "graph"
         self._branches_selected_name: str | None = None
-        self._fetching = False
+        self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
@@ -343,10 +343,10 @@ class MygitApp(App[None]):
 
     def _maybe_fetch(self) -> None:
         """Fetch the default remote in a background worker (never blocks the UI)."""
-        if self._fetching or not self.repo.has_remote(self.default_remote):
+        if self._busy is not None or not self.repo.has_remote(self.default_remote):
             return
-        self._fetching = True
-        self._set_branches_title(fetching=True)
+        self._busy = "fetching"
+        self._set_branches_busy("fetching")
         self._log(f"fetching {self.default_remote}…")
         self._fetch_worker()
 
@@ -354,23 +354,43 @@ class MygitApp(App[None]):
     def _fetch_worker(self):
         return self.repo.fetch(self.default_remote)
 
-    @on(Worker.StateChanged)
-    def _on_fetch_done(self, event: Worker.StateChanged) -> None:
-        if event.worker.name != "fetch" or not self._fetching:
-            return
-        if event.state == WorkerState.SUCCESS:
-            ok, out = event.worker.result
-            self._log(f"fetched {self.default_remote}" if ok else f"fetch failed: {out}",
-                      "" if ok else "red")
-        else:
-            self._log(f"fetch {self.default_remote} failed", "red")
-        self._fetching = False
-        self._set_branches_title(fetching=False)
-        self.refresh_all()
+    @work(thread=True, exclusive=True, name="pushpull")
+    def _push_pull_worker(self, kind: str, branch: str):
+        if kind == "push":
+            return kind, branch, self.repo.push(self.default_remote, branch)
+        return kind, branch, self.repo.pull(self.default_remote, branch)
 
-    def _set_branches_title(self, fetching: bool = False) -> None:
+    @on(Worker.StateChanged)
+    def _on_worker_done(self, event: Worker.StateChanged) -> None:
+        worker = event.worker
+        if not worker.is_finished:
+            return  # ignore RUNNING etc. — only react when the worker is done
+        if worker.name == "fetch" and self._busy == "fetching":
+            self._busy = None
+            self._set_branches_busy(None)
+            if event.state == WorkerState.SUCCESS:
+                ok, out = worker.result
+                self._log(f"fetched {self.default_remote}" if ok else f"fetch failed: {out}",
+                          "" if ok else "red")
+            else:
+                self._log(f"fetch {self.default_remote} failed", "red")
+            self.refresh_all()
+        elif worker.name == "pushpull" and self._busy is not None:
+            kind, branch, (ok, out) = worker.result
+            self._busy = None
+            self._set_branches_busy(None)
+            if ok:
+                self._log(f"{kind} {branch} {'to' if kind == 'push' else 'from'} "
+                          f"{self.default_remote}: ok", "green")
+            else:
+                self._log(f"{kind} {branch} failed — see dialog", "red")
+                self.push_screen(InfoScreen(f"{kind} {branch} failed", out))
+            self._maybe_fetch()
+            self.refresh_all()
+
+    def _set_branches_busy(self, label: str | None) -> None:
         num = self.panel_keys["branches"]
-        suffix = "  ⟳ fetching…" if fetching else ""
+        suffix = f"  ⟳ {label}…" if label else ""
         self.query_one("#branchespanel", Panel).border_title = f"[{num}] Branches{suffix}"
 
     def _finish_startup(self) -> None:
@@ -823,18 +843,13 @@ class MygitApp(App[None]):
         selected = getattr(self._selected("branches"), "branch", None)
 
         def run() -> None:
-            if kind == "push":
-                ok, out = self.repo.push(self.default_remote, current)
-            else:
-                ok, out = self.repo.pull(self.default_remote, current)
-            if ok:
-                self._log(f"{kind} {current} {'to' if kind == 'push' else 'from'} "
-                          f"{self.default_remote}: ok", "green")
-            else:
-                self._log(f"{kind} {current} failed — see dialog", "red")
-                self.push_screen(InfoScreen(f"{kind} {current} failed", out))
-            self._maybe_fetch()
-            self.refresh_all()
+            # dialog is already dismissed; run the git operation in a worker so
+            # the UI stays responsive and shows a "⟳ pushing…/pulling…" indicator
+            self._busy = f"{kind}ing"
+            self._set_branches_busy(f"{kind}ing")
+            self._log(f"{kind}ing {current} {'to' if kind == 'push' else 'from'} "
+                      f"{self.default_remote}…")
+            self._push_pull_worker(kind, current)
 
         if selected is not None and selected.name != current:
             self.push_screen(

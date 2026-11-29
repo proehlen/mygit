@@ -59,10 +59,10 @@ def test_ahead_behind_displayed_after_fetch(remote_env):
             await pilot.pause()
             # wait for the background fetch worker to finish
             for _ in range(200):
-                if not app._fetching:
+                if app._busy is None:
                     break
                 await pilot.pause(0.05)
-            assert not app._fetching
+            assert app._busy is None
             branches = app.query_one("#branches", ListView)
             row = branches.children[0].row_text
             assert "↑1" in row and "↓1" in row, row
@@ -82,14 +82,14 @@ def test_fetch_indicator_title(remote_env):
         async with app.run_test() as pilot:
             await pilot.pause()
             for _ in range(200):
-                if not app._fetching:
+                if app._busy is None:
                     break
                 await pilot.pause(0.05)
             # indicator on while fetching, off afterwards (helper drives the title)
-            app._set_branches_title(fetching=True)
+            app._set_branches_busy("fetching")
             assert "fetching" in app.query_one("#branchespanel").border_title
             assert app.query_one("#branchespanel").border_title.startswith("[2] Branches")
-            app._set_branches_title(fetching=False)
+            app._set_branches_busy(None)
             assert app.query_one("#branchespanel").border_title == "[2] Branches"
 
     run(main())
@@ -181,6 +181,72 @@ def test_pull_conflict_shows_dialog(remote_env):
             title = str(app.screen.query_one("#info-title", Label).render())
             assert "pull" in title.lower()
             await pilot.press("q")
+
+    run(main())
+
+
+def test_fetch_indicator_visible_during_slow_fetch(remote_env, monkeypatch):
+    import time
+
+    from mygit.git import GitRepo
+
+    repo, remote = remote_env
+    orig = GitRepo.fetch
+    monkeypatch.setattr(GitRepo, "fetch", lambda self, r: (time.sleep(1.5), orig(self, r))[1])
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.3)
+            assert app._busy == "fetching"
+            title = app.query_one("#branchespanel").border_title
+            assert "⟳ fetching…" in title, title
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            assert app._busy is None
+            assert "fetching" not in app.query_one("#branchespanel").border_title
+
+    run(main())
+
+
+def test_push_dialog_closes_immediately_and_indicates(remote_env, monkeypatch):
+    import time
+
+    from mygit.git import GitRepo
+
+    repo, remote = remote_env
+    git(repo, "checkout", "-qb", "feature")
+    git(repo, "checkout", "-q", "main")
+    orig = GitRepo.push
+    monkeypatch.setattr(GitRepo, "push", lambda self, r, b: (time.sleep(1.5), orig(self, r, b))[1])
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            await pilot.press("2")
+            await pilot.press("k")  # select feature (not active)
+            await pilot.pause()
+            await pilot.press("P")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            await pilot.press("y")
+            await pilot.pause(0.2)
+            # dialog closed right away, push running in background with indicator
+            assert app.screen.__class__.__name__ == "Screen"
+            assert app._busy == "pushing"
+            assert "⟳ pushing…" in app.query_one("#branchespanel").border_title
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            assert app._busy is None
 
     run(main())
 
