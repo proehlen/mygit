@@ -63,7 +63,9 @@ def build_help_table() -> Table:
     table = Table(box=None, pad_edge=False, expand=False, show_header=True, header_style="bold")
     table.add_column("Key", style="bold cyan", no_wrap=True)
     table.add_column("Action")
-    for section, rows in HELP_SECTIONS:
+    for i, (section, rows) in enumerate(HELP_SECTIONS):
+        if i > 0:
+            table.add_row("", "")  # blank line before each section label
         table.add_row(f"[bold]{section}[/bold]", "")
         for key, desc in rows:
             table.add_row(key, desc)
