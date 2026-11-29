@@ -54,13 +54,43 @@ def test_ahead_behind_displayed_after_fetch(remote_env):
     commit_file(repo, "l.txt", "local\n", "local commit")
 
     async def main():
-        app = MygitApp(str(repo))  # startup fetches origin
+        app = MygitApp(str(repo))  # startup kicks off a background fetch of origin
         async with app.run_test() as pilot:
             await pilot.pause()
+            # wait for the background fetch worker to finish
+            for _ in range(200):
+                if not app._fetching:
+                    break
+                await pilot.pause(0.05)
+            assert not app._fetching
             branches = app.query_one("#branches", ListView)
             row = branches.children[0].row_text
             assert "↑1" in row and "↓1" in row, row
             assert "origin" in app.sub_title
+            # fetching indicator is gone once done
+            title = app.query_one("#branchespanel").border_title
+            assert "fetching" not in title and title == "[2] Branches"
+
+    run(main())
+
+
+def test_fetch_indicator_title(remote_env):
+    repo, remote = remote_env
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            for _ in range(200):
+                if not app._fetching:
+                    break
+                await pilot.pause(0.05)
+            # indicator on while fetching, off afterwards (helper drives the title)
+            app._set_branches_title(fetching=True)
+            assert "fetching" in app.query_one("#branchespanel").border_title
+            assert app.query_one("#branchespanel").border_title.startswith("[2] Branches")
+            app._set_branches_title(fetching=False)
+            assert app.query_one("#branchespanel").border_title == "[2] Branches"
 
     run(main())
 

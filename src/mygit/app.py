@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from textual import events, on
+from textual import events, on, work
+from textual.worker import Worker, WorkerState
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -285,6 +286,7 @@ class MygitApp(App[None]):
         self._startup_done = False
         self._commits_view = "list"  # or "graph"
         self._branches_selected_name: str | None = None
+        self._fetching = False
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
@@ -340,15 +342,36 @@ class MygitApp(App[None]):
         self.call_after_refresh(self._finish_startup)
 
     def _maybe_fetch(self) -> None:
-        """Fetch the default remote if it exists in this repo (never blocks on error)."""
-        if not self.repo.has_remote(self.default_remote):
+        """Fetch the default remote in a background worker (never blocks the UI)."""
+        if self._fetching or not self.repo.has_remote(self.default_remote):
             return
-        ok, out = self.repo.fetch(self.default_remote)
-        if ok:
-            self._log(f"fetched {self.default_remote}")
+        self._fetching = True
+        self._set_branches_title(fetching=True)
+        self._log(f"fetching {self.default_remote}…")
+        self._fetch_worker()
+
+    @work(thread=True, exclusive=True, name="fetch")
+    def _fetch_worker(self):
+        return self.repo.fetch(self.default_remote)
+
+    @on(Worker.StateChanged)
+    def _on_fetch_done(self, event: Worker.StateChanged) -> None:
+        if event.worker.name != "fetch" or not self._fetching:
+            return
+        if event.state == WorkerState.SUCCESS:
+            ok, out = event.worker.result
+            self._log(f"fetched {self.default_remote}" if ok else f"fetch failed: {out}",
+                      "" if ok else "red")
         else:
-            self._log(f"fetch {self.default_remote} failed: {out}", "red")
+            self._log(f"fetch {self.default_remote} failed", "red")
+        self._fetching = False
+        self._set_branches_title(fetching=False)
         self.refresh_all()
+
+    def _set_branches_title(self, fetching: bool = False) -> None:
+        num = self.panel_keys["branches"]
+        suffix = "  ⟳ fetching…" if fetching else ""
+        self.query_one("#branchespanel", Panel).border_title = f"[{num}] Branches{suffix}"
 
     def _finish_startup(self) -> None:
         self._startup_done = True
