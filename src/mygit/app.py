@@ -40,14 +40,14 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("m", "merge selected branch into the current branch (--no-ff if merge_no_ff is set)"),
         ("d", "delete selected branch (git branch -d; fails if unmerged)"),
         ("D", "force delete selected branch (git branch -D; asks y/N first)"),
-        ("arrows/j/k", "live-update the Diff panel: selected branch vs default branch (blank when the default is selected)"),
+        ("arrows/j/k", "move the selected branch (Diff panel follows: selected vs default branch)"),
         ("g", "diff current branch vs default branch"),
         ("S", "set selected branch as the user-level default branch"),
         ("A", "abort an in-progress merge"),
     ]),
     ("[3] Commits panel", [
         ("3 again", "while in this section: toggle Commits list / Graph view (the section follows the branch selected in Branches, shown as '@ ref' in the title)"),
-        ("arrows/j/k/enter", "live-update the Diff panel with the selected commit's diff against its parent"),
+        ("arrows/j/k/enter", "move the selected commit (Diff panel follows with the commit's diff)"),
         ("d", "diff selected commit vs current branch"),
     ]),
     ("[4] Diff panel", [

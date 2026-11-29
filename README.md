@@ -36,7 +36,7 @@ Run the tests with `uv run pytest`.
 | `enter` | Branches | switch to branch |
 | `n` | Branches | create branch (start point prefilled with selected branch; switches to it unless `switch_on_create=false`) |
 | `m` | Branches | merge selected branch into current branch |
-| `enter` / arrows / `j` `k` | Branches | live-updates Diff with selected branch vs default branch (blank if default selected) |
+| arrows / `j` `k` / `enter` | Branches | move the selected branch (Diff panel follows: selected vs default branch, blank if default) |
 | `d` | Branches | delete selected branch (`git branch -d`; fails if unmerged) |
 | `D` | Branches | force delete selected branch (`git branch -D`, asks `y/N` first) |
 | `g` | Branches | diff current branch vs default branch |
@@ -45,7 +45,7 @@ Run the tests with `uv run pytest`.
 | `d` | Commits / Files | diff selected commit/file vs HEAD |
 | `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
 | — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch; HEAD before any branch selection) |
-| `enter` / arrows / `j` `k` | Commits | live-updates Diff panel with the commit's diff vs its parent |
+| arrows / `j` `k` / `enter` | Commits | move the selected commit (Diff panel follows with the commit's diff) |
 | `j` / `k` / arrows | Diff | scroll |
 
 ## Default branch
