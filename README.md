@@ -111,8 +111,11 @@ that exist on that remote. Precedence: project `mygit.toml` > user config >
 uv run mygit --set-default-remote upstream
 ```
 
-mygit fetches the default remote on startup and after checkout/merge/
-create/delete/push/pull (only if the remote exists in the repo). `p` pulls and
+mygit fetches the default remote **on startup**, **every `fetch_interval`
+seconds** (default 180, VSCode's `git.autofetchPeriod` default; `0` disables;
+set via `mygit --set-fetch-interval N` or `fetch_interval` in config), and on
+**manual refresh (`r`)** — only if the remote exists in the repo. It does not
+fetch after branch switches, merges, etc. `p` pulls and
 `P` pushes the **active** branch; if a different branch is selected, a
 confirmation dialog explains this first. Push/pull failures (e.g. merge
 conflicts, rejected pushes) are shown in a dialog — resolve them with git

@@ -22,6 +22,9 @@ Known keys:
   `n`, switch to it immediately (like `git switch -c`). User-level only.
 - ``default_remote`` (str, default ``"origin"``) — the remote used for
   fetch/push/pull and ahead/behind display.
+- ``fetch_interval`` (int seconds, default ``180``) — periodic background
+  fetch interval (VSCode's git.autofetchPeriod default); ``0`` disables the
+  periodic fetch. Fetch always happens on startup and on manual refresh (r).
 """
 
 from __future__ import annotations
@@ -40,7 +43,7 @@ PROJECT_CONFIG_NAME = "mygit.toml"
 
 # keys a project-level mygit.toml is allowed to override (user-level only keys
 # like diff_colors are deliberately excluded)
-PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff", "default_remote")
+PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff", "default_remote", "fetch_interval")
 
 DEFAULTS = {
     "default_branch": DEFAULT_BRANCH,
@@ -49,6 +52,7 @@ DEFAULTS = {
     "merge_no_ff": False,
     "switch_on_create": True,
     "default_remote": "origin",
+    "fetch_interval": 180,
 }
 
 
@@ -88,6 +92,11 @@ def load_config() -> dict:
     for bool_key in ("merge_no_ff", "switch_on_create"):
         if bool_key in cfg:
             cfg[bool_key] = _as_bool(cfg[bool_key])
+    if "fetch_interval" in cfg:
+        try:
+            cfg["fetch_interval"] = max(0, int(cfg["fetch_interval"]))
+        except (TypeError, ValueError):
+            cfg["fetch_interval"] = 180
     return cfg
 
 
@@ -148,6 +157,19 @@ def set_default_remote(name: str) -> None:
     save_config(cfg)
 
 
+def get_fetch_interval() -> int:
+    try:
+        return max(0, int(load_config().get("fetch_interval", 180)))
+    except (TypeError, ValueError):
+        return 180
+
+
+def set_fetch_interval(seconds: int) -> None:
+    cfg = load_config()
+    cfg["fetch_interval"] = max(0, int(seconds))
+    save_config(cfg)
+
+
 def set_default_branch(name: str) -> None:
     name = name.strip()
     if not name:
@@ -176,6 +198,12 @@ def load_project_config(repo_root: str) -> dict:
         if key == "merge_no_ff":
             if isinstance(value, (bool, str)):
                 cfg[key] = _as_bool(value)
+        elif key == "fetch_interval":
+            if isinstance(value, (int, str)):
+                try:
+                    cfg[key] = max(0, int(value))
+                except (TypeError, ValueError):
+                    pass
         elif isinstance(value, str) and value.strip():
             cfg[key] = value.strip()
     if cfg.get("first_panel") not in PANEL_IDS:

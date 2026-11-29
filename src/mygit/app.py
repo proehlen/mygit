@@ -274,6 +274,7 @@ class MygitApp(App[None]):
         # "git" mode: diffs are rendered with the machine's git color config
         self.repo.color = self.config["diff_colors"] == "git"
         self.default_remote = self.config["default_remote"]
+        self.fetch_interval = int(self.config.get("fetch_interval", 180))
         self.default_branch = self.config["default_branch"]
         order = list(self.DEFAULT_PANEL_ORDER)
         first = self.config.get("first_panel", "files")
@@ -337,6 +338,8 @@ class MygitApp(App[None]):
         )
         self.refresh_all()
         self._maybe_fetch()
+        if self.fetch_interval > 0:
+            self.set_interval(self.fetch_interval, self._maybe_fetch)
         self._startup_diff()
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
         self.call_after_refresh(self._finish_startup)
@@ -385,7 +388,6 @@ class MygitApp(App[None]):
             else:
                 self._log(f"{kind} {branch} failed — see dialog", "red")
                 self.push_screen(InfoScreen(f"{kind} {branch} failed", out))
-            self._maybe_fetch()
             self.refresh_all()
 
     def _set_branches_busy(self, label: str | None) -> None:
@@ -571,6 +573,7 @@ class MygitApp(App[None]):
         self.push_screen(HelpScreen())
 
     def action_refresh(self) -> None:
+        self._maybe_fetch()  # manual refresh forces a fetch of the default remote
         self.refresh_all()
         self._log("refreshed")
 
@@ -764,7 +767,6 @@ class MygitApp(App[None]):
         except GitError as exc:
             self._log(f"checkout failed: {exc}", "red")
         self.refresh_all()
-        self._maybe_fetch()
 
     def action_branch_new(self) -> None:
         if self._panel() != "branches":
@@ -785,7 +787,6 @@ class MygitApp(App[None]):
             except GitError as exc:
                 self._log(f"could not create branch: {exc}", "red")
             self.refresh_all()
-            self._maybe_fetch()
 
         def after_name(name: str | None) -> None:
             if not name or not name.strip():
@@ -825,7 +826,6 @@ class MygitApp(App[None]):
                     "bold yellow",
                 )
         self.refresh_all()
-        self._maybe_fetch()
 
     # ---- push / pull (act on the ACTIVE branch) ------------------------------
     def action_branch_push(self) -> None:
@@ -932,7 +932,6 @@ class MygitApp(App[None]):
             if not force:
                 self._log("if it has unmerged changes, force delete with D", "yellow")
         self.refresh_all()
-        self._maybe_fetch()
 
     # ---- diffs ------------------------------------------------------------
     def _diff_context(self) -> None:

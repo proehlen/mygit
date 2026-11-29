@@ -251,6 +251,59 @@ def test_push_dialog_closes_immediately_and_indicates(remote_env, monkeypatch):
     run(main())
 
 
+def test_fetch_only_on_start_refresh_and_interval(remote_env, monkeypatch):
+    from mygit.config import set_fetch_interval
+    from mygit.git import GitRepo
+
+    repo, remote = remote_env
+    set_fetch_interval(1)  # 1s periodic fetch for the test
+    calls = {"n": 0}
+    orig = GitRepo.fetch
+
+    def counting(self, r):
+        calls["n"] += 1
+        return orig(self, r)
+
+    monkeypatch.setattr(GitRepo, "fetch", counting)
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            # wait for the startup fetch
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            assert calls["n"] == 1  # exactly one startup fetch
+            # switching branches does NOT fetch
+            git(repo, "checkout", "-qb", "feature")
+            await pilot.press("2")
+            await pilot.press("k")  # feature... wait, current main highlighted; k -> feature
+            await pilot.press("enter")
+            await pilot.pause()
+            for _ in range(20):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            assert calls["n"] == 1, calls
+            # manual refresh DOES fetch
+            await pilot.press("r")
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None and calls["n"] >= 2:
+                    break
+            assert calls["n"] >= 2, calls
+            # periodic timer fetches again after ~1s
+            n_before = calls["n"]
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if calls["n"] > n_before:
+                    break
+            assert calls["n"] > n_before
+
+    run(main())
+
+
 def test_default_remote_precedence(tmp_path, monkeypatch):
     monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "cfg.json"))
     set_default_remote("upstream")

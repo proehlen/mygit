@@ -12,6 +12,7 @@ from .config import (
     set_default_branch,
     set_diff_colors,
     set_default_remote,
+    set_fetch_interval,
     set_merge_no_ff,
     set_switch_on_create,
 )
@@ -55,6 +56,13 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NAME",
         help="set the default remote (default: origin) in the user config and exit",
     )
+    parser.add_argument(
+        "--set-fetch-interval",
+        type=int,
+        metavar="SECONDS",
+        help="set the periodic background fetch interval in seconds "
+        "(default: 180, 0 disables) and exit",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -85,6 +93,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.set_default_remote:
         set_default_remote(args.set_default_remote)
         print(f"default_remote set to {args.set_default_remote}")
+        return 0
+
+    if args.set_fetch_interval is not None:
+        set_fetch_interval(args.set_fetch_interval)
+        print(f"fetch_interval set to {max(0, args.set_fetch_interval)}")
         return 0
 
     from .app import MygitApp
