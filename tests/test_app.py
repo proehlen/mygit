@@ -423,6 +423,37 @@ def test_commit_flow(repo_path, config_env):
     run(main())
 
 
+def test_commit_prompt_shows_keys_and_footer(repo_path, config_env):
+    from textual.widgets import Footer
+
+    (repo_path / "a.txt").write_text("changed\n")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("1")
+            await pilot.press("a")  # stage all
+            await pilot.pause()
+            await pilot.press("c")  # commit
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "TextPrompt"
+            # dialog is centered and shows how to proceed/abort
+            assert tuple(app.screen.styles.align) == ("center", "middle")
+            label = str(app.screen.query_one("#prompt-label", Label).render())
+            assert "[enter]" in label and "[esc] cancel" in label
+            # the modal has its own footer (esc Cancel), not the app's
+            assert len(app.screen.query(Footer)) == 1
+            # esc cancels without committing
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
+            assert log == "init"
+
+    run(main())
+
+
 def test_panel_titles_show_focus_keys(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

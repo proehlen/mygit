@@ -114,7 +114,7 @@ class Panel(Vertical):
 class TextPrompt(ModalScreen[str | None]):
     """Modal with a single text input; dismissed with the value, or None on Esc."""
 
-    BINDINGS = [Binding("escape", "cancel", show=False)]
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
     def __init__(self, prompt: str, default: str = ""):
         super().__init__()
@@ -123,8 +123,13 @@ class TextPrompt(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="prompt-box"):
-            yield Label(self._prompt, id="prompt-label")
+            yield Label(
+                f"{self._prompt}\n\n[enter] submit   [esc] cancel",
+                id="prompt-label",
+                markup=False,
+            )
             yield Input(value=self._default, id="prompt-input")
+        yield Footer()
 
     def on_mount(self) -> None:
         self.query_one("#prompt-input", Input).focus()
@@ -235,6 +240,7 @@ class MygitApp(App[None]):
         width: 62; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
     }
+    #prompt-label { width: 100%; height: auto; }
     #help-box {
         width: auto; max-width: 96%; height: auto; max-height: 90%;
         padding: 1 2; border: round $accent; background: $surface;
