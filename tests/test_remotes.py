@@ -2,6 +2,7 @@ import asyncio
 import subprocess
 
 import pytest
+from textual.events import AppBlur, AppFocus
 from textual.widgets import Label, ListView
 
 from mygit.app import MygitApp
@@ -300,6 +301,92 @@ def test_fetch_only_on_start_refresh_and_interval(remote_env, monkeypatch):
                 if calls["n"] > n_before:
                     break
             assert calls["n"] > n_before
+
+    run(main())
+
+
+def test_periodic_fetch_pauses_while_app_blurred(remote_env, monkeypatch):
+    from mygit.git import GitRepo
+
+    repo, remote = remote_env
+    calls = {"n": 0}
+    orig = GitRepo.fetch
+
+    def counting(self, r):
+        calls["n"] += 1
+        return orig(self, r)
+
+    monkeypatch.setattr(GitRepo, "fetch", counting)
+
+    async def main():
+        app = MygitApp(str(repo))
+        app.fetch_interval = 0.2  # short interval so the test doesn't have to wait
+        async with app.run_test() as pilot:
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            assert calls["n"] == 1  # startup fetch
+            # terminal reports the app lost focus (driver has DECSET 1004 on)
+            app.post_message(AppBlur())
+            await pilot.pause()
+            assert app.app_focus is False
+            assert app._fetch_timer is not None and not app._fetch_timer._active.is_set()
+            n = calls["n"]
+            await asyncio.sleep(0.7)  # several intervals elapse while blurred
+            await pilot.pause()
+            assert calls["n"] == n  # no periodic fetches while unfocused
+            # terminal reports focus again: timer resumes + one catch-up fetch
+            app.post_message(AppFocus())
+            await pilot.pause()
+            assert app.app_focus is True
+            assert app._fetch_timer._active.is_set()
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if calls["n"] > n:
+                    break
+            assert calls["n"] > n  # catch-up fetch on refocus
+            n = calls["n"]
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if calls["n"] > n:
+                    break
+            assert calls["n"] > n  # periodic fetch resumed
+
+    run(main())
+
+
+def test_maybe_fetch_skipped_while_app_unfocused(remote_env, monkeypatch):
+    from mygit.git import GitRepo
+
+    repo, remote = remote_env
+    calls = {"n": 0}
+
+    def fake_fetch(self, r):
+        calls["n"] += 1
+        return True, ""
+
+    monkeypatch.setattr(GitRepo, "fetch", fake_fetch)
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None:
+                    break
+            calls["n"] = 0
+            app.app_focus = False  # state after an AppBlur
+            app._maybe_fetch()  # e.g. a timer tick racing the blur
+            await pilot.pause()
+            assert calls["n"] == 0 and app._busy is None
+            app.app_focus = True
+            app._maybe_fetch()
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if app._busy is None and calls["n"] > 0:
+                    break
+            assert calls["n"] == 1
 
     run(main())
 

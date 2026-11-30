@@ -165,7 +165,9 @@ uv run mygit --set-default-remote upstream
 mygit fetches the default remote **on startup**, **every `fetch_interval`
 seconds** (default 180, VSCode's `git.autofetchPeriod` default; `0` disables;
 set via `mygit --set-fetch-interval N` or `fetch_interval` in config), and on
-**manual refresh (`r`)** — only if the remote exists in the repo. It does not
+**manual refresh (`r`)** — only if the remote exists in the repo. On terminals
+with focus reporting, periodic fetches are paused while the app is unfocused
+and resume (with one catch-up fetch) when it regains focus. It does not
 fetch after branch switches, merges, etc. `p` pulls and
 `P` pushes the **active** branch; if a different branch is selected, a
 confirmation dialog explains this first. Push/pull failures (e.g. merge

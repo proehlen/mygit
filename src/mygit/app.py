@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from textual import events, on, work
+from textual.timer import Timer
 from textual.worker import Worker, WorkerState
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -320,6 +321,7 @@ class MygitApp(App[None]):
         self._commits_view = "list"  # or "graph"
         self._branches_selected_name: str | None = None
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
+        self._fetch_timer: Timer | None = None  # periodic fetch timer, paused while unfocused
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
@@ -385,7 +387,7 @@ class MygitApp(App[None]):
         self.refresh_all()
         self._maybe_fetch()
         if self.fetch_interval > 0:
-            self.set_interval(self.fetch_interval, self._maybe_fetch)
+            self._fetch_timer = self.set_interval(self.fetch_interval, self._maybe_fetch)
         self._startup_diff()
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
         self.call_after_refresh(self._finish_startup)
@@ -394,10 +396,33 @@ class MygitApp(App[None]):
         """Fetch the default remote in a background worker (never blocks the UI)."""
         if self._busy is not None or not self.repo.has_remote(self.default_remote):
             return
+        if not self.app_focus:
+            return  # terminal reports the app unfocused: fetches paused until refocus
         self._busy = "fetching"
         self._set_branches_busy("fetching")
         self._log(f"fetching {self.default_remote}…")
         self._fetch_worker()
+
+    def on_app_blur(self, event: events.AppBlur) -> None:
+        """Pause the periodic fetch while the terminal reports the app unfocused.
+
+        AppBlur/AppFocus only arrive on terminals with focus reporting (the
+        driver enables DECSET 1004); on other terminals app_focus stays True
+        and these handlers never fire, so fetching is unaffected there.
+        """
+        if self._fetch_timer is not None:
+            self._fetch_timer.pause()
+
+    def on_app_focus(self, event: events.AppFocus) -> None:
+        """Resume the periodic fetch on refocus and fetch once to catch up.
+
+        The catch-up is deferred to after refresh because this handler runs
+        before App._on_app_focus in the MRO, so app_focus is not updated yet.
+        """
+        if self._fetch_timer is not None:
+            self._fetch_timer.resume()
+        if self.fetch_interval > 0:
+            self.call_after_refresh(self._maybe_fetch)
 
     @work(thread=True, exclusive=True, name="fetch")
     def _fetch_worker(self):

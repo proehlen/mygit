@@ -25,6 +25,8 @@ Known keys:
 - ``fetch_interval`` (int seconds, default ``180``) — periodic background
   fetch interval (VSCode's git.autofetchPeriod default); ``0`` disables the
   periodic fetch. Fetch always happens on startup and on manual refresh (r).
+  On terminals with focus reporting, periodic fetches pause while the app is
+  unfocused and resume on refocus.
 - ``title`` (str, default ``"mygit"``) — terminal window/tab title, sent to
   the terminal via the OSC 0 escape sequence (respected by kitty, alacritty,
   wezterm, etc.). ``{folder}`` in the string is replaced with the repository
