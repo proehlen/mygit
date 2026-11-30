@@ -586,7 +586,8 @@ class MygitApp(App[None]):
         prev_name = prev.name if prev is not None else None
         lv.remove_children()
         remote = self.default_remote if self.repo.has_remote(self.default_remote) else None
-        for b in self.repo.branches(remote=remote):
+        branches = self.repo.branches(remote=remote)
+        for b in branches:
             marker = "*" if b.current else " "
             suffix = "  [default]" if b.name == self.default_branch else ""
             if b.ahead is not None:
@@ -598,11 +599,14 @@ class MygitApp(App[None]):
             item.branch = b
             item.row_text = f"{marker} {b.name}{suffix}"
             lv.append(item)
-        if lv.children:
+        if branches:
             # retain the selection across refreshes: keep the previously selected
             # branch; if it no longer exists (e.g. just deleted), fall back to the
-            # current branch; on the initial build, select the first row
-            names = [getattr(i, "branch", None) and i.branch.name for i in lv.children]
+            # current branch; on the initial build, select the first row.
+            # Use the freshly fetched branch list, not lv.children: remove/append
+            # above settle asynchronously, so lv.children can still hold the
+            # removed items here (which would keep a deleted branch selected).
+            names = [b.name for b in branches]
             if prev_name is None:
                 # initial build: highlight the current branch
                 target = names.index(self.repo.current_branch) if self.repo.current_branch in names else 0
@@ -758,6 +762,8 @@ class MygitApp(App[None]):
         elif event.list_view.id == "branches":
             if not self._startup_done or self._panel() != "branches":
                 return  # startup echo or the user is in another panel
+            if event.item is not None and event.item not in event.list_view.children:
+                return  # stale highlight from before the list was rebuilt
             branch = getattr(event.item, "branch", None)
             if branch is not None:
                 self._show_branch_diff(branch)

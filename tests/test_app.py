@@ -287,6 +287,43 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
     run(main())
 
 
+def test_commits_stay_populated_after_merge_and_delete(repo_path, config_env):
+    """Regression: merging the selected branch then deleting it must not blank
+    the Commits view — the selection must fall back to the current branch."""
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+            branches = app.query_one("#branches", ListView)
+
+            def subjects():
+                return [getattr(i, "commit", None) and i.commit.subject for i in commits.children]
+
+            title = lambda: app.query_one("#commitspanel").border_title
+            # main is active and highlighted in Branches; select "feature"
+            await pilot.press("2")
+            await pilot.pause()
+            assert branches.highlighted_child.branch.name == "main"
+            await pilot.press("up")
+            await pilot.pause()
+            assert branches.highlighted_child.branch.name == "feature"
+            assert title() == "[3] Commits @ feature"
+            # merge "feature" into main, then delete the merged branch
+            await pilot.press("m")
+            await pilot.pause()
+            await pilot.press("d")
+            await pilot.pause()
+            assert "feature" not in git(repo_path, "branch", "--list").stdout
+            # selection fell back to main and the Commits view shows its commits
+            assert branches.highlighted_child.branch.name == "main"
+            assert app._branches_selected_name == "main"
+            assert subjects() == ["feature work", "init"]
+            assert title() == "[3] Commits"
+
+    run(main())
+
+
 def test_delete_branch_safe_and_force(repo_path, config_env):
     git(repo_path, "checkout", "-q", "feature")
     commit_file(repo_path, "f.txt", "more\n", "more feature work")  # feature now unmerged
