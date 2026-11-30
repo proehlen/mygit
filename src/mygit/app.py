@@ -508,10 +508,16 @@ class MygitApp(App[None]):
     def _refresh_files(self) -> None:
         lv = self.query_one("#files", ListView)
         lv.remove_children()
+        icon_mode = self.config.get("file_icons", "nerd")
         for fs in self.repo.status():
-            item = ListItem(Label(f"{fs.xy} {fs.path}", markup=False))
+            icon, style = self._file_glyph(fs.xy, icon_mode)
+            text = Text()
+            if icon:
+                text.append(f"{icon} ", style=style)
+            text.append(fs.path)
+            item = ListItem(Label(text))
             item.filestatus = fs
-            item.row_text = f"{fs.xy} {fs.path}"
+            item.row_text = fs.path
             lv.append(item)
         if not self.repo.status():
             lv.append(ListItem(Label("(working tree clean)", markup=False)))
@@ -519,17 +525,40 @@ class MygitApp(App[None]):
             self._select(lv, 0)
 
     @staticmethod
-    def _file_style(fs: FileStatus) -> str:
-        x, y = fs.xy[0], fs.xy[1]
-        if "U" in fs.xy or fs.xy in ("AA", "DD"):
-            return "bold red"
-        if x == "?":
-            return "blue"
-        if x != " ":
-            return "green"
-        if y in "MD":
-            return "yellow"
-        return ""
+    def _file_glyph(xy: str, mode: str) -> tuple[str, str]:
+        """Map a porcelain XY status to a (icon, style) pair.
+
+        ``mode`` is the ``file_icons`` config: "nerd" uses Nerd Font glyphs,
+        "ascii" plain letters, "off" no icon at all.
+        """
+        if mode == "off":
+            return "", ""
+        x, y = xy[0], xy[1]
+        if "U" in xy or xy in ("AA", "DD"):
+            style = "bold red"
+            icon = "!" if mode == "ascii" else ("\uf071" if mode == "nerd" else "")
+        elif x == "?":
+            style = "blue"
+            icon = "?" if mode in ("nerd", "ascii") else ""
+        elif x != " ":
+            style = "green"
+            if mode == "ascii":
+                icon = x
+            elif mode == "nerd":
+                icon = {"A": "\u271a", "D": "\u2716", "R": "\u21c4"}.get(x, "\u25cf")
+            else:
+                icon = ""
+        elif y != " ":
+            style = "red" if y == "D" else "yellow"
+            if mode == "ascii":
+                icon = y.lower()
+            elif mode == "nerd":
+                icon = "\u2716" if y == "D" else "\u25cb"
+            else:
+                icon = ""
+        else:
+            icon, style = "", ""
+        return icon, style
 
     def _refresh_branches(self) -> None:
         lv = self.query_one("#branches", ListView)

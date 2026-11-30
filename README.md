@@ -107,6 +107,29 @@ is replaced with the repository folder name (basename of the repository root):
 uv run mygit --set-title 'mygit: {folder}'
 ```
 
+## File status icons
+
+The Files panel prefixes each file with a single status glyph instead of the
+raw two-letter porcelain code, colored by state:
+
+| Status | `nerd` (default) | `ascii` | Color |
+| --- | --- | --- | --- |
+| modified, staged | ● | `M` | green |
+| modified, unstaged | ○ | `m` | yellow |
+| added | ✚ | `A` | green |
+| untracked | ? | `?` | blue |
+| deleted | ✖ | `D` / `d` | green / red |
+| renamed | ⇄ | `R` | green |
+| conflict | nf-fa-warning glyph | `!` | bold red |
+
+`nerd` uses Nerd Font glyphs and requires a Nerd Font in the terminal. The
+mode is a **user-level** preference (`file_icons` in
+`~/.config/mygit/config.json`, default `"nerd"`):
+
+```sh
+uv run mygit --set-file-icons ascii     # or: nerd, off
+```
+
 ## Merge behavior
 
 Like lazygit's no-fast-forward setting, mygit can always create a real **merge

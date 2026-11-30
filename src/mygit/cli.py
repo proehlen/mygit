@@ -8,12 +8,15 @@ import sys
 from . import __version__
 from .config import (
     DIFF_COLOR_MODES,
+    FILE_ICON_MODES,
     get_default_branch,
+    get_file_icons,
     get_title,
     set_default_branch,
     set_diff_colors,
     set_default_remote,
     set_fetch_interval,
+    set_file_icons,
     set_merge_no_ff,
     set_switch_on_create,
     set_title,
@@ -72,6 +75,14 @@ def main(argv: list[str] | None = None) -> int:
         "and exit; use {folder} for the repository folder name, "
         "e.g. --set-title 'mygit: {folder}'",
     )
+    parser.add_argument(
+        "--set-file-icons",
+        choices=FILE_ICON_MODES,
+        metavar="MODE",
+        help="set how the Files panel shows git status: 'nerd' (Nerd Font "
+        "glyphs, default), 'ascii' (plain letters), or 'off' (no prefix), "
+        "in the user config and exit",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -116,6 +127,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         print(f"title set to {get_title()}")
+        return 0
+
+    if args.set_file_icons:
+        set_file_icons(args.set_file_icons)
+        print(f"file_icons set to {get_file_icons()}")
         return 0
 
     from .app import MygitApp

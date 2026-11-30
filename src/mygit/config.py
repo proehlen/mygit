@@ -29,6 +29,10 @@ Known keys:
   the terminal via the OSC 0 escape sequence (respected by kitty, alacritty,
   wezterm, etc.). ``{folder}`` in the string is replaced with the repository
   folder name (basename of the repo root). User-level only.
+- ``file_icons`` (str, default ``"nerd"``) — how the Files panel prefixes each
+  file with its git status: ``"nerd"`` uses Nerd Font glyphs (requires a Nerd
+  Font in the terminal), ``"ascii"`` uses plain letters, ``"off"`` shows no
+  prefix. User-level only.
 """
 
 from __future__ import annotations
@@ -42,6 +46,8 @@ DEFAULT_BRANCH = "main"
 PANEL_IDS = ("files", "branches", "commits", "diff")
 
 DIFF_COLOR_MODES = ("theme", "git")
+
+FILE_ICON_MODES = ("nerd", "ascii", "off")
 
 PROJECT_CONFIG_NAME = "mygit.toml"
 
@@ -58,6 +64,7 @@ DEFAULTS = {
     "default_remote": "origin",
     "fetch_interval": 180,
     "title": "mygit",
+    "file_icons": "nerd",
 }
 
 
@@ -94,6 +101,8 @@ def load_config() -> dict:
         pass
     if cfg.get("diff_colors") not in DIFF_COLOR_MODES:
         cfg["diff_colors"] = "theme"
+    if cfg.get("file_icons") not in FILE_ICON_MODES:
+        cfg["file_icons"] = "nerd"
     if not isinstance(cfg.get("title"), str) or not cfg["title"].strip():
         cfg["title"] = "mygit"
     for bool_key in ("merge_no_ff", "switch_on_create"):
@@ -187,6 +196,19 @@ def set_title(title: str) -> None:
         raise ValueError("title must not be empty")
     cfg = load_config()
     cfg["title"] = title
+    save_config(cfg)
+
+
+def get_file_icons() -> str:
+    mode = load_config().get("file_icons")
+    return mode if mode in FILE_ICON_MODES else "nerd"
+
+
+def set_file_icons(mode: str) -> None:
+    if mode not in FILE_ICON_MODES:
+        raise ValueError(f"file_icons must be one of {FILE_ICON_MODES}")
+    cfg = load_config()
+    cfg["file_icons"] = mode
     save_config(cfg)
 
 

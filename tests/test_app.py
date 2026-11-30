@@ -390,7 +390,7 @@ def test_merge_conflict_flow(repo_path, config_env):
             assert mh.returncode == 0
             files = app.query_one("#files")
             labels = [i.row_text for i in files.children]
-            assert any("UU" in l and "a.txt" in l for l in labels)
+            assert any("a.txt" in l for l in labels)
             await pilot.press("A")  # abort
             await pilot.pause()
             mh = subprocess.run(
@@ -507,7 +507,7 @@ def test_navigating_files_live_updates_diff(repo_path, config_env):
             files = app.query_one("#files", ListView)
             statuses = app.repo.status()
             assert len(statuses) == 2
-            assert [i.row_text for i in files.children] == [f"{s.xy} {s.path}" for s in statuses]
+            assert [i.row_text for i in files.children] == [s.path for s in statuses]
             assert app.focused.id == "files"
             # startup diff (latest commit) stays until the highlight moves
             latest = app.repo.commits()[0]
@@ -798,5 +798,65 @@ def test_window_title_strips_escape_chars(repo_path, config_env):
             await pilot.pause()
             assert app.title == "bad]0;eviltitle"
             assert "\x1b" not in app.title and "\x07" not in app.title
+
+    run(main())
+
+
+def test_file_glyph_modes():
+    glyph = MygitApp._file_glyph
+    # nerd font glyphs
+    assert glyph("M ", "nerd") == ("\u25cf", "green")  # staged modification
+    assert glyph(" M", "nerd") == ("\u25cb", "yellow")  # unstaged modification
+    assert glyph("A ", "nerd") == ("\u271a", "green")  # added
+    assert glyph("??", "nerd") == ("?", "blue")  # untracked
+    assert glyph("D ", "nerd") == ("\u2716", "green")  # staged deletion
+    assert glyph(" D", "nerd") == ("\u2716", "red")  # unstaged deletion
+    assert glyph("R ", "nerd") == ("\u21c4", "green")  # renamed
+    assert glyph("UU", "nerd") == ("\uf071", "bold red")  # conflict
+    # ascii fallback: single letters
+    assert glyph("M ", "ascii") == ("M", "green")
+    assert glyph(" M", "ascii") == ("m", "yellow")
+    assert glyph("??", "ascii") == ("?", "blue")
+    assert glyph("UU", "ascii") == ("!", "bold red")
+    # off: no icon
+    assert glyph("M ", "off") == ("", "")
+    assert glyph("??", "off") == ("", "")
+
+
+def test_files_panel_shows_status_icons(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")  # modified, unstaged
+    (repo_path / "b.txt").write_text("new\n")  # untracked
+    git(repo_path, "add", "a.txt")  # staged modification
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children]
+            assert rows == ["a.txt", "b.txt"]
+            labels = [getattr(i.query_one(Label), "_Static__content") for i in files.children]
+            assert labels[0].plain == "\u25cf a.txt"  # staged: filled circle
+            assert labels[0].spans[0].style == "green"
+            assert labels[1].plain == "? b.txt"  # untracked: question mark
+            assert labels[1].spans[0].style == "blue"
+
+    run(main())
+
+
+def test_files_panel_icons_off(repo_path, config_env):
+    from mygit.config import set_file_icons
+
+    set_file_icons("off")
+    (repo_path / "a.txt").write_text("changed\n")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            files = app.query_one("#files", ListView)
+            label = getattr(files.children[0].query_one(Label), "_Static__content")
+            assert label.plain == "a.txt"
+            assert not label.spans
 
     run(main())

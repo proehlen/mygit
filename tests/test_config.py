@@ -132,3 +132,30 @@ def test_switch_on_create_user_level_only(tmp_path, monkeypatch):
     (tmp_path / "mygit.toml").write_text("switch_on_create = true\n")
     assert config.load_project_config(str(tmp_path)) == {}
     assert config.load_effective_config(str(tmp_path))["switch_on_create"] is False
+
+
+def test_file_icons_defaults_to_nerd(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    assert config.get_file_icons() == "nerd"
+
+
+def test_set_file_icons_user_level_only(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(cfg))
+    config.set_file_icons("ascii")
+    assert config.get_file_icons() == "ascii"
+    data = json.loads(cfg.read_text())
+    assert data["file_icons"] == "ascii"
+    # project mygit.toml must NOT override it (user-level only)
+    (tmp_path / "mygit.toml").write_text('file_icons = "off"\n')
+    assert config.load_project_config(str(tmp_path)) == {}
+    assert config.load_effective_config(str(tmp_path))["file_icons"] == "ascii"
+    with __import__("pytest").raises(ValueError):
+        config.set_file_icons("emoji")
+
+
+def test_invalid_file_icons_falls_back_to_nerd(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(path))
+    path.write_text('{"file_icons": "emoji"}')
+    assert config.get_file_icons() == "nerd"
