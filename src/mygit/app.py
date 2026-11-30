@@ -31,6 +31,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("r", "refresh"),
         ("?", "this help"),
         ("q", "quit"),
+        ("ctrl+z", "suspend mygit to the background (fg to resume)"),
     ]),
     ("[1] Files panel", [
         ("arrows/j/k", "move the selected file (Diff panel follows: file vs HEAD)"),
@@ -259,6 +260,10 @@ class MygitApp(App[None]):
         Binding("q", "quit_app", "Quit"),
         Binding("?", "help", "Help"),
         Binding("r", "refresh", "Refresh"),
+        # Textual runs the tty in raw mode, so Ctrl-Z arrives as a key event
+        # instead of SIGTSTP; route it to App.action_suspend_process, which
+        # sends SIGTSTP (the driver restores cooked mode while stopped)
+        Binding("ctrl+z", "suspend_process", "Suspend", show=False),
         Binding("1", "focus_index(1)", "Panel 1", show=False),
         Binding("2", "focus_index(2)", "Panel 2", show=False),
         Binding("3", "focus_index(3)", "Panel 3", show=False),

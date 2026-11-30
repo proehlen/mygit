@@ -935,3 +935,18 @@ def test_files_panel_icons_off(repo_path, config_env):
             assert not label.spans
 
     run(main())
+
+
+def test_ctrl_z_suspends_app(repo_path, config_env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(MygitApp, "action_suspend_process", lambda self: calls.append(1))
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("ctrl+z")
+            await pilot.pause()
+            assert calls == [1]
+
+    run(main())
