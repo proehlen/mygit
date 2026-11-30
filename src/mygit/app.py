@@ -11,6 +11,7 @@ from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
 import os
+import re
 
 from rich.ansi import AnsiDecoder
 from rich.syntax import Syntax
@@ -19,6 +20,8 @@ from rich.text import Text
 
 from .config import load_effective_config, project_config_path, set_default_branch
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("Global", [
@@ -468,7 +471,10 @@ class MygitApp(App[None]):
                 # carries across lines (Rich 15: decode() is a generator)
                 decoder = AnsiDecoder()
                 for line in lines:  # no keepends: RichLog adds the newline
-                    if line.startswith("diff --git"):
+                    # strip ANSI escapes first: in color mode the line starts
+                    # with SGR codes (e.g. "\x1b[1;34mdiff --git ..."), so a
+                    # plain startswith would never match
+                    if _ANSI_RE.sub("", line).startswith("diff --git"):
                         diff.write(Text(""))  # blank line before each new file section
                     diff.write(decoder.decode_line(line))
             else:

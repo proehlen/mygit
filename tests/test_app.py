@@ -652,8 +652,15 @@ def test_git_diff_colors_mode(repo_path, tmp_path, monkeypatch):
             content = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in content  # decoded diff content, not a repr of the decoder
             assert "AnsiDecoder" not in content and "generator" not in content
-            # one panel line per diff line — no blank lines in between
-            assert len(app.query_one("#diff").lines) == len(raw.splitlines())
+            # one panel line per diff line, plus a blank line before each
+            # `diff --git` file header (ANSI escapes stripped before matching)
+            import re as _re
+            file_headers = sum(
+                1 for l in raw.splitlines()
+                if _re.sub(r"\x1b\[[0-9;]*m", "", l).startswith("diff --git")
+            )
+            assert file_headers >= 1
+            assert len(app.query_one("#diff").lines) == len(raw.splitlines()) + file_headers
             # ANSI colors were decoded into styled segments
             strips = app.query_one("#diff").lines
             assert any(
