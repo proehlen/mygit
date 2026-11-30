@@ -462,13 +462,21 @@ class MygitApp(App[None]):
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         if text.strip():
+            lines = text.splitlines()
             if self.repo.color:
                 # git's own ANSI colors; one decoder instance so SGR state
                 # carries across lines (Rich 15: decode() is a generator)
                 decoder = AnsiDecoder()
-                for line in text.splitlines():  # no keepends: RichLog adds the newline
+                for line in lines:  # no keepends: RichLog adds the newline
+                    if line.startswith("diff --git"):
+                        diff.write(Text(""))  # blank line before each new file section
                     diff.write(decoder.decode_line(line))
             else:
+                # blank line before each new file section so files don't bleed together
+                text = "\n".join(
+                    ("\n" + line) if line.startswith("diff --git") else line
+                    for line in lines
+                )
                 diff.write(Syntax(text, "diff", word_wrap=True))
         else:
             diff.write(Text("(no changes)", style="dim"))
