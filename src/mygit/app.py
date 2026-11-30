@@ -30,6 +30,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("q", "quit"),
     ]),
     ("[1] Files panel", [
+        ("arrows/j/k", "move the selected file (Diff panel follows: file vs HEAD)"),
         ("space", "stage / unstage selected file (stages conflicts as resolved)"),
         ("a / u", "stage all / unstage all"),
         ("c", "commit staged changes (prompts for message)"),
@@ -73,6 +74,15 @@ def build_help_table() -> Table:
         for key, desc in rows:
             table.add_row(key, desc)
     return table
+
+
+class FilesList(ListView):
+    """File list that shows the highlighted file's diff when focused."""
+
+    def _on_focus(self, event: events.Focus) -> None:
+        show = getattr(self.app, "_show_highlighted_file", None)
+        if show is not None:
+            show()
 
 
 class CommitsList(ListView):
@@ -286,6 +296,13 @@ class MygitApp(App[None]):
         self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
         self._startup_branch_diff = False
         self._startup_done = False
+        # startup echoes for the files list: the initial refresh posts one
+        # Highlighted and (when files is the first panel) one Focus event.
+        # Consume them explicitly — their ordering against _finish_startup
+        # is not deterministic, so the startup diff (latest commit /
+        # branch-vs-default) must not be clobbered by them.
+        self._files_startup_echo = True
+        self._files_startup_focus = order[0] == "files"
         self._commits_view = "list"  # or "graph"
         self._branches_selected_name: str | None = None
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
@@ -301,7 +318,7 @@ class MygitApp(App[None]):
             )
         else:
             child = {
-                "files": ListView(id="files"),
+                "files": FilesList(id="files"),
                 "branches": BranchesList(id="branches"),
             }[panel_id]
         return Panel(self.PANEL_NAMES[panel_id], child, f"{panel_id}panel")
@@ -666,12 +683,24 @@ class MygitApp(App[None]):
         elif list_id == "files":
             fs = getattr(item, "filestatus", None)
             if fs is not None:
-                self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
+                self._show_file_diff(fs)
 
     @on(ListView.Highlighted)
     def _on_highlighted(self, event: ListView.Highlighted) -> None:
         # moving through a list live-updates the diff panel (lazygit-style)
-        if event.list_view.id == "commits":
+        if event.list_view.id == "files":
+            if self._files_startup_echo:
+                # the initial refresh posts one Highlighted; ignore it so the
+                # startup diff (latest commit / branch-vs-default) is kept
+                if event.item is not None:
+                    self._files_startup_echo = False
+                return
+            if self._panel() != "files":
+                return  # only follow the highlight while the files panel is active
+            fs = getattr(event.item, "filestatus", None)
+            if fs is not None:
+                self._show_file_diff(fs)
+        elif event.list_view.id == "commits":
             if self._panel() != "commits" and (self._startup_branch_diff or self._startup_done):
                 return  # startup echo, or the user is in another panel (e.g. branches)
             commit = getattr(event.item, "commit", None)
@@ -688,6 +717,18 @@ class MygitApp(App[None]):
                 self._refresh_commits()
                 if self._commits_view == "graph":
                     self._render_graph(self.query_one("#graph", RichLog))
+
+    def _show_highlighted_file(self) -> None:
+        if self._files_startup_focus:
+            # the initial focus at startup keeps the startup diff
+            self._files_startup_focus = False
+            return
+        fs = getattr(self._selected("files"), "filestatus", None)
+        if fs is not None:
+            self._show_file_diff(fs)
+
+    def _show_file_diff(self, fs: FileStatus) -> None:
+        self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
 
     def _show_highlighted_commit(self) -> None:
         commit = getattr(self._selected("commits"), "commit", None)
@@ -963,7 +1004,7 @@ class MygitApp(App[None]):
             item = self._selected("files")
             fs: FileStatus | None = getattr(item, "filestatus", None)
             if fs is not None:
-                self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
+                self._show_file_diff(fs)
 
     def action_diff_default(self) -> None:
         if self._panel() != "branches":

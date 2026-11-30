@@ -496,6 +496,61 @@ def test_navigating_commits_live_updates_diff(repo_path, config_env):
     run(main())
 
 
+def test_navigating_files_live_updates_diff(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")  # modified, unstaged
+    (repo_path / "b.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            files = app.query_one("#files", ListView)
+            statuses = app.repo.status()
+            assert len(statuses) == 2
+            assert [i.row_text for i in files.children] == [f"{s.xy} {s.path}" for s in statuses]
+            assert app.focused.id == "files"
+            # startup diff (latest commit) stays until the highlight moves
+            latest = app.repo.commits()[0]
+            assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
+            await pilot.press("j")  # highlight the second file
+            await pilot.pause()
+            assert files.index == 1
+            assert app.query_one("#diffpanel").border_title == (
+                f"[4] Diff: file {statuses[1].path} vs HEAD"
+            )
+            await pilot.press("k")  # back to the first file
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == (
+                f"[4] Diff: file {statuses[0].path} vs HEAD"
+            )
+            diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
+            assert "changed" in diff_text
+            # arrow keys work too
+            await pilot.press("down")
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == (
+                f"[4] Diff: file {statuses[1].path} vs HEAD"
+            )
+            await pilot.press("up")
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == (
+                f"[4] Diff: file {statuses[0].path} vs HEAD"
+            )
+            # leaving the panel switches the diff; focusing it again restores the file diff
+            await pilot.press("2")
+            await pilot.press("k")  # branches: highlight feature -> branch diff
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
+            await pilot.press("1")  # back to files -> selected file's diff again
+            await pilot.pause()
+            assert app.focused.id == "files"
+            assert app.query_one("#diffpanel").border_title == (
+                f"[4] Diff: file {statuses[0].path} vs HEAD"
+            )
+
+    run(main())
+
+
 def test_jk_and_arrows_navigate_lists(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
