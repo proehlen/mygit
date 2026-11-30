@@ -324,6 +324,61 @@ def test_commits_stay_populated_after_merge_and_delete(repo_path, config_env):
     run(main())
 
 
+def test_graph_view_updates_like_list_on_merge_delete_and_refresh(repo_path, config_env):
+    """Regression: while the Commits panel shows the Graph, it must refresh at the
+    same points as the commits list (merge/delete/refresh_all), not only on toggle
+    or branch highlight."""
+    commit_file(repo_path, "m.txt", "main\n", "main work")  # main diverges from feature
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+            graph = app.query_one("#graph")
+
+            def subjects():
+                return [getattr(i, "commit", None) and i.commit.subject for i in commits.children]
+
+            def graph_text():
+                return "\n".join(s.text for s in graph.lines)
+
+            title = lambda: app.query_one("#commitspanel").border_title
+            # select "feature" in Branches, then switch the Commits section to Graph
+            await pilot.press("2")
+            await pilot.press("up")  # highlight feature
+            await pilot.pause()
+            assert title() == "[3] Commits @ feature"
+            await pilot.press("3")
+            await pilot.press("3")  # toggle to graph view
+            await pilot.pause()
+            assert title() == "[3] Graph @ feature"
+            assert "feature work" in graph_text()
+            assert "main work" not in graph_text()
+            # merge feature into main, then delete the merged branch
+            await pilot.press("2")  # back to Branches (feature still highlighted)
+            await pilot.pause()
+            await pilot.press("m")
+            await pilot.pause()
+            await pilot.press("d")
+            await pilot.pause()
+            assert "feature" not in git(repo_path, "branch", "--list").stdout
+            # the list updated...
+            assert subjects() == ["Merge branch 'feature'", "main work", "feature work", "init"]
+            assert title() == "[3] Graph"
+            # ...so the visible graph must have too (was stale: still showed feature)
+            assert "Merge branch 'feature'" in graph_text()
+            assert "main work" in graph_text()
+            # an external commit + manual refresh must update the graph as well
+            commit_file(repo_path, "b.txt", "two\n", "external commit")
+            await pilot.press("r")
+            await pilot.pause()
+            assert subjects()[0] == "external commit"
+            assert "external commit" in graph_text()
+
+    run(main())
+
+
 def test_delete_branch_safe_and_force(repo_path, config_env):
     git(repo_path, "checkout", "-q", "feature")
     commit_file(repo_path, "f.txt", "more\n", "more feature work")  # feature now unmerged

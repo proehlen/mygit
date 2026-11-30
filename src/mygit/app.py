@@ -654,6 +654,9 @@ class MygitApp(App[None]):
         if lv.children:
             self._select(lv, 0)
         self._update_commits_title()
+        if self._commits_view == "graph":
+            # keep the visible graph in sync at the same points as the list
+            self._render_graph(self.query_one("#graph", RichLog))
 
     # ---------------------------------------------------------------- actions
     def action_quit_app(self) -> None:
@@ -773,10 +776,9 @@ class MygitApp(App[None]):
             if branch is not None:
                 self._show_branch_diff(branch)
                 # the selected branch also drives the Commits/Graph section
+                # (_refresh_commits re-renders the graph when it is the visible view)
                 self._branches_selected_name = branch.name
                 self._refresh_commits()
-                if self._commits_view == "graph":
-                    self._render_graph(self.query_one("#graph", RichLog))
 
     def _show_highlighted_file(self) -> None:
         if self._files_startup_focus:
