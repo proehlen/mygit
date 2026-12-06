@@ -169,9 +169,9 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            # startup diff is the latest commit (one file) -> toolbar hidden
+            # clean tree: startup diff is blank -> toolbar hidden
             assert app.query_one("#diff-toolbar").display is False
-            assert len(app._diff_file_lines) == 1
+            assert len(app._diff_file_lines) == 0
 
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> main...feature diff, two files
@@ -739,9 +739,12 @@ def test_navigating_commits_live_updates_diff(repo_path, config_env):
         async with app.run_test() as pilot:
             await pilot.pause()
             commits = app.repo.commits()
-            # latest commit is shown as soon as the list is built
-            assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {commits[0].short}"
+            # clean tree: startup diff is blank while Files is the active panel
+            assert app.query_one("#diffpanel").border_title == "[4] Diff"
             await pilot.press("3")
+            await pilot.pause()
+            # the latest commit is shown once the Commits panel is active
+            assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {commits[0].short}"
             await pilot.press("j")  # move to the older commit
             await pilot.pause()
             assert app.query_one("#commits", ListView).index == 1
@@ -951,26 +954,33 @@ def test_branches_first_startup_shows_branch_vs_default_diff(repo_path, config_e
     run(main())
 
 
-def test_branches_first_on_default_branch_shows_commit_diff(repo_path, config_env):
+def test_branches_first_on_default_branch_shows_blank_diff(repo_path, config_env):
     (repo_path / "mygit.toml").write_text('first_panel = "branches"\n')
-    # still on main == default branch
+    # still on main == default branch: no branch-vs-default diff, so blank
 
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            latest = app.repo.commits()[0]
-            assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
+            assert app.query_one("#diffpanel").border_title == "[4] Diff"
+            assert not app.query_one("#diff").lines
 
     run(main())
 
 
-def test_default_order_startup_shows_commit_diff(repo_path, config_env):
+def test_default_order_startup_clean_tree_shows_blank_diff(repo_path, config_env):
     git(repo_path, "checkout", "-q", "feature")  # off default, but files-first
 
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
+            await pilot.pause()
+            # clean working tree: Files is active but has no file -> blank diff
+            assert app.focused.id == "files"
+            assert app.query_one("#diffpanel").border_title == "[4] Diff"
+            assert not app.query_one("#diff").lines
+            # selecting the Commits panel brings the commit diff up
+            await pilot.press("3")
             await pilot.pause()
             latest = app.repo.commits()[0]
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"

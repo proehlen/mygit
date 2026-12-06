@@ -66,7 +66,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("mouse", "in a multi-file diff, click prev/next in the toolbar below the panel to jump between files (focuses the diff)"),
     ]),
     ("Note", [
-        ("", "on startup the diff follows the first panel: the selected file's diff when Files is first (latest commit diff if the tree is clean), the current-vs-default branch diff when Branches is first (first_panel = \"branches\" in mygit.toml), otherwise the latest commit diff"),
+        ("", "the diff panel always reflects the active panel: the selected file / branch / commit, blank when the active panel has nothing to show (e.g. a clean working tree in Files)"),
     ]),
 ]
 
@@ -357,7 +357,7 @@ class MygitApp(App[None]):
         # startup echoes for the files list: the initial refresh posts one
         # Highlighted and (when files is the first panel) one Focus event.
         # Consume them explicitly — their ordering against _finish_startup
-        # is not deterministic, so the startup diff (selected file /
+        # is not deterministic, so the startup diff (selected file / blank /
         # latest commit / branch-vs-default) must not be clobbered by them.
         self._files_startup_echo = True
         self._files_startup_focus = order[0] == "files"
@@ -518,15 +518,20 @@ class MygitApp(App[None]):
 
     def _finish_startup(self) -> None:
         self._startup_done = True
-        # files-first projects: the focused Files panel drives the diff from the
-        # start — show the selected file's diff; with a clean tree there is no
-        # file to diff, so fall back to the latest commit diff
-        if self.panel_order[0] == "files":
+        # the diff panel follows the first panel from the start: the selected
+        # file's diff when Files is first, blank when the tree is clean (no
+        # file to diff); branch-vs-default when Branches is first, blank when
+        # already on the default branch; the latest commit when Commits is first
+        # (shown via the commits list's Highlighted echo)
+        first = self.panel_order[0]
+        if first == "files":
             fs = getattr(self._selected("files"), "filestatus", None)
             if fs is not None:
                 self._show_file_diff(fs)
             else:
-                self._show_highlighted_commit()
+                self._blank_diff()
+        elif first == "branches" and not self._startup_branch_diff:
+            self._blank_diff()
 
     def _startup_diff(self) -> None:
         """Branches-first projects start on the current-vs-default branch diff."""
@@ -934,6 +939,8 @@ class MygitApp(App[None]):
         fs = getattr(self._selected("files"), "filestatus", None)
         if fs is not None:
             self._show_file_diff(fs)
+        else:
+            self._blank_diff()  # clean tree: the active Files panel has no diff
 
     def _show_file_diff(self, fs: FileStatus) -> None:
         self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
@@ -963,6 +970,8 @@ class MygitApp(App[None]):
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         diff.scroll_home(animate=False)
+        self._diff_file_lines = []
+        self._update_diff_file_toolbar()
 
     # ---- files panel ------------------------------------------------------
     def action_files_toggle(self) -> None:
