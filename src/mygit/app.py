@@ -66,7 +66,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("mouse", "in a multi-file diff, click prev/next in the toolbar below the panel to jump between files (focuses the diff)"),
     ]),
     ("Note", [
-        ("", "on startup, branches-first projects (first_panel = \"branches\" in mygit.toml) show the current-vs-default branch diff instead of the latest commit diff"),
+        ("", "on startup the diff follows the first panel: the selected file's diff when Files is first (latest commit diff if the tree is clean), the current-vs-default branch diff when Branches is first (first_panel = \"branches\" in mygit.toml), otherwise the latest commit diff"),
     ]),
 ]
 
@@ -357,8 +357,8 @@ class MygitApp(App[None]):
         # startup echoes for the files list: the initial refresh posts one
         # Highlighted and (when files is the first panel) one Focus event.
         # Consume them explicitly — their ordering against _finish_startup
-        # is not deterministic, so the startup diff (latest commit /
-        # branch-vs-default) must not be clobbered by them.
+        # is not deterministic, so the startup diff (selected file /
+        # latest commit / branch-vs-default) must not be clobbered by them.
         self._files_startup_echo = True
         self._files_startup_focus = order[0] == "files"
         self._commits_view = "list"  # or "graph"
@@ -518,6 +518,15 @@ class MygitApp(App[None]):
 
     def _finish_startup(self) -> None:
         self._startup_done = True
+        # files-first projects: the focused Files panel drives the diff from the
+        # start — show the selected file's diff; with a clean tree there is no
+        # file to diff, so fall back to the latest commit diff
+        if self.panel_order[0] == "files":
+            fs = getattr(self._selected("files"), "filestatus", None)
+            if fs is not None:
+                self._show_file_diff(fs)
+            else:
+                self._show_highlighted_commit()
 
     def _startup_diff(self) -> None:
         """Branches-first projects start on the current-vs-default branch diff."""

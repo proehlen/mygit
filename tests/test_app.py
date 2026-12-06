@@ -768,9 +768,10 @@ def test_navigating_files_live_updates_diff(repo_path, config_env):
             assert len(statuses) == 2
             assert [i.row_text for i in files.children] == [s.path for s in statuses]
             assert app.focused.id == "files"
-            # startup diff (latest commit) stays until the highlight moves
-            latest = app.repo.commits()[0]
-            assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
+            # startup diff follows the focused Files panel: the selected file
+            assert app.query_one("#diffpanel").border_title == (
+                f"[4] Diff: file {statuses[0].path} vs HEAD"
+            )
             await pilot.press("j")  # highlight the second file
             await pilot.pause()
             assert files.index == 1
