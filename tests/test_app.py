@@ -3,7 +3,7 @@ import os
 import subprocess
 
 import pytest
-from textual.widgets import Label, ListView
+from textual.widgets import Label, ListView, Static
 
 from mygit.app import MygitApp
 from mygit.config import get_default_branch, set_title
@@ -153,6 +153,49 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
             content = "\n".join(strip.text for strip in diff.lines)
             assert "f.txt" in content
             assert app.query_one("#diffpanel").border_title.startswith("[4] Diff: main...feature")
+
+    run(main())
+
+
+def test_diff_file_toolbar_multi_file(repo_path, config_env):
+    # second change on the feature branch so main...feature touches two files;
+    # make it long enough that the diff cannot fit on screen (so jumping to
+    # the second file header is not clamped by max scroll)
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "g.txt", "line\n" * 60, "more work")
+    git(repo_path, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            # startup diff is the latest commit (one file) -> toolbar hidden
+            assert app.query_one("#diff-toolbar").display is False
+            assert len(app._diff_file_lines) == 1
+
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature" -> main...feature diff, two files
+            await pilot.pause()
+            assert app.query_one("#diff-toolbar").display is True
+            assert len(app._diff_file_lines) == 2
+            label = app.query_one("#difffile-label", Static)
+            assert label.content == "Files: 1 of 2"
+
+            await pilot.click("#difffile-next")
+            await pilot.pause()
+            diff = app.query_one("#diff")
+            assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
+            assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
+
+            await pilot.click("#difffile-prev")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == app._diff_file_lines[0]
+            assert app.query_one("#difffile-label", Static).content == "Files: 1 of 2"
+
+            # scrolling the diff by hand also updates the indicator
+            diff.scroll_to(y=app._diff_file_lines[1], animate=False)
+            await pilot.pause()
+            assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
 
     run(main())
 

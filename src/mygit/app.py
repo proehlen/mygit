@@ -8,6 +8,7 @@ from textual.worker import Worker, WorkerState
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
@@ -61,6 +62,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("[4] Diff panel", [
         ("arrows/j/k", "scroll"),
+        ("mouse", "in a multi-file diff, click prev/next in the toolbar above the panel to jump between files"),
     ]),
     ("Note", [
         ("", "on startup, branches-first projects (first_panel = \"branches\" in mygit.toml) show the current-vs-default branch diff instead of the latest commit diff"),
@@ -114,6 +116,28 @@ class Panel(Vertical):
     def __init__(self, title: str, child: Widget, panel_id: str):
         super().__init__(child, id=panel_id, classes="panel")
         self.border_title = title
+
+
+class DiffLog(RichLog):
+    """RichLog for the diff panel; reports scrolls so the app can update the
+    "Files: x of y" indicator in the toolbar above the panel."""
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        app = self.app
+        if isinstance(app, MygitApp):
+            app._update_diff_file_toolbar()
+
+
+class LinkButton(Static, can_focus=False):
+    """Clickable text that runs an app action; mouse-only, not keyboard-focusable."""
+
+    def __init__(self, label: str, action: str, **kwargs):
+        super().__init__(label, classes="linkbutton", **kwargs)
+        self._action = action
+
+    def on_click(self, event: events.Click) -> None:
+        getattr(self.app, self._action)()
 
 
 class TextPrompt(ModalScreen[str | None]):
@@ -232,6 +256,10 @@ class MygitApp(App[None]):
     .panel:focus-within { border: round $accent; }
     #diffpanel { height: 3fr; }
     #logpanel { height: 1fr; }
+    #diff-toolbar { height: 1; padding: 0 1; display: none; }
+    #difffile-label { width: auto; }
+    .linkbutton { width: auto; padding: 0 1; color: $text-accent; text-style: underline; }
+    .linkbutton:hover { color: $accent; text-style: bold underline; }
     ListView, RichLog { height: 1fr; background: transparent; }
     #commits-view { height: 1fr; }
     #graph { display: none; }
@@ -319,6 +347,7 @@ class MygitApp(App[None]):
         self._files_startup_echo = True
         self._files_startup_focus = order[0] == "files"
         self._commits_view = "list"  # or "graph"
+        self._diff_file_lines: list[int] = []  # RichLog line index of each "diff --git" header
         self._branches_selected_name: str | None = None
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
         self._fetch_timer: Timer | None = None  # periodic fetch timer, paused while unfocused
@@ -348,7 +377,13 @@ class MygitApp(App[None]):
                 for panel_id in left_order:
                     yield self._list_panel(panel_id)
             with Vertical(id="right"):
-                yield Panel("Diff", RichLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
+                yield Horizontal(
+                    Static("", id="difffile-label"),
+                    LinkButton("prev", "action_diff_file_prev", id="difffile-prev"),
+                    LinkButton("next", "action_diff_file_next", id="difffile-next"),
+                    id="diff-toolbar",
+                )
+                yield Panel("Diff", DiffLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
                 yield Panel(
                     "Log",
                     RichLog(id="log", wrap=True, auto_scroll=True, max_lines=500),
@@ -517,6 +552,11 @@ class MygitApp(App[None]):
         else:
             diff.write(Text("(no changes)", style="dim"))
         diff.scroll_home(animate=False)
+        # remember where each file section starts, for the toolbar's prev/next
+        self._diff_file_lines = [
+            i for i, strip in enumerate(diff.lines) if strip.text.startswith("diff --git")
+        ]
+        self._update_diff_file_toolbar()
 
     def _prompt(self, text: str, default: str, callback) -> None:
         self.push_screen(TextPrompt(text, default), callback)
@@ -756,6 +796,46 @@ class MygitApp(App[None]):
             self._move_highlight(panel, -1)
         elif panel in ("diff", "graph"):
             self.query_one(f"#{panel}", RichLog).scroll_up(animate=False)
+
+    # ---- diff file toolbar -------------------------------------------------
+    def _current_diff_file_index(self) -> int:
+        """0-based index of the file section at (or above) the diff's scroll position."""
+        y = int(self.query_one("#diff", DiffLog).scroll_offset.y)
+        index = 0
+        for i, line_no in enumerate(self._diff_file_lines):
+            if line_no <= y:
+                index = i
+            else:
+                break
+        return index
+
+    def _update_diff_file_toolbar(self) -> None:
+        """Show "Files: x of y" above the diff when it contains more than one file."""
+        try:
+            toolbar = self.query_one("#diff-toolbar", Horizontal)
+        except NoMatches:
+            return  # not mounted yet (early scroll events)
+        total = len(self._diff_file_lines)
+        toolbar.display = total > 1
+        if total > 1:
+            current = self._current_diff_file_index()
+            self.query_one("#difffile-label", Static).update(f"Files: {current + 1} of {total}")
+
+    def _skip_diff_file(self, delta: int) -> None:
+        lines = self._diff_file_lines
+        if len(lines) < 2:
+            return
+        target = self._current_diff_file_index() + delta
+        if not 0 <= target < len(lines):
+            return
+        self.query_one("#diff", DiffLog).scroll_to(y=lines[target], animate=False)
+        self._update_diff_file_toolbar()
+
+    def action_diff_file_prev(self) -> None:
+        self._skip_diff_file(-1)
+
+    def action_diff_file_next(self) -> None:
+        self._skip_diff_file(1)
 
     # ---- list selection (enter) -------------------------------------------
     @on(ListView.Selected)
