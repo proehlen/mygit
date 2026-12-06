@@ -251,6 +251,41 @@ def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
     run(main())
 
 
+def test_diff_file_toolbar_keyboard_shortcuts(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "g.txt", "line\n" * 60, "more work")
+    git(repo_path, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature" -> two-file diff
+            await pilot.pause()
+            diff = app.query_one("#diff")
+            label = app.query_one("#difffile-label", Static)
+            assert label.content == "Files: 1 of 2"
+
+            # keys only act while the Diff panel is focused
+            await pilot.press("}")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 0  # unchanged
+
+            await pilot.press("4")  # focus diff panel
+            await pilot.press("}")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
+            assert label.content == "Files: 2 of 2"
+
+            await pilot.press("{")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == app._diff_file_lines[0]
+            assert label.content == "Files: 1 of 2"
+
+    run(main())
+
+
 def test_commits_follow_selected_branch(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

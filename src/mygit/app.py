@@ -62,6 +62,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("[4] Diff panel", [
         ("arrows/j/k", "scroll"),
+        ("{ / }", "jump to previous / next file in a multi-file diff"),
         ("mouse", "in a multi-file diff, click prev/next in the toolbar above the panel to jump between files"),
     ]),
     ("Note", [
@@ -263,7 +264,7 @@ class MygitApp(App[None]):
     .panel:focus-within { border: round $accent; }
     #diffpanel { height: 3fr; }
     #logpanel { height: 1fr; }
-    #diff-toolbar { height: 1; padding: 0 1; display: none; }
+    #diff-toolbar { height: 1; padding: 0 1; display: none; align: right middle; }
     #difffile-label { width: auto; }
     .linkbutton { width: auto; padding: 0 1; color: $text-accent; text-style: underline; }
     .linkbutton:hover { color: $accent; text-style: bold underline; }
@@ -322,6 +323,9 @@ class MygitApp(App[None]):
         # vim-style navigation: j/k move in lists, scroll in the diff panel
         Binding("j", "move_down", show=False),
         Binding("k", "move_up", show=False),
+        # jump between files in a multi-file diff (Diff panel focused)
+        Binding("{", "diff_file_prev_key", "Prev file", show=False),
+        Binding("}", "diff_file_next_key", "Next file", show=False),
     ]
 
     PANEL_NAMES = {"files": "Files", "branches": "Branches", "commits": "Commits", "diff": "Diff"}
@@ -852,6 +856,14 @@ class MygitApp(App[None]):
 
     def action_diff_file_next(self) -> None:
         self._skip_diff_file(1)
+
+    def action_diff_file_prev_key(self) -> None:
+        if self._panel() == "diff":
+            self._skip_diff_file(-1)
+
+    def action_diff_file_next_key(self) -> None:
+        if self._panel() == "diff":
+            self._skip_diff_file(1)
 
     # ---- list selection (enter) -------------------------------------------
     @on(ListView.Selected)
