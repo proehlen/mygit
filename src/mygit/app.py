@@ -63,7 +63,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("[4] Diff panel", [
         ("arrows/j/k", "scroll"),
         ("{ / }", "jump to previous / next file in a multi-file diff"),
-        ("mouse", "in a multi-file diff, click prev/next in the toolbar above the panel to jump between files"),
+        ("mouse", "in a multi-file diff, click prev/next in the toolbar below the panel to jump between files (focuses the diff)"),
     ]),
     ("Note", [
         ("", "on startup, branches-first projects (first_panel = \"branches\" in mygit.toml) show the current-vs-default branch diff instead of the latest commit diff"),
@@ -146,6 +146,10 @@ class LinkButton(ToolbarLabel, can_focus=False):
 
     def on_click(self, event: events.Click) -> None:
         getattr(self.app, self._action)()
+        # jump + focus, so keyboard scrolling ({, }, j/k) works right after
+        diff = self.app.query_one("#diff", DiffLog)
+        if diff.can_focus:
+            diff.focus()
 
 
 class TextPrompt(ModalScreen[str | None]):
@@ -388,13 +392,13 @@ class MygitApp(App[None]):
                 for panel_id in left_order:
                     yield self._list_panel(panel_id)
             with Vertical(id="right"):
+                yield Panel("Diff", DiffLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
                 yield Horizontal(
                     ToolbarLabel("", id="difffile-label"),
                     LinkButton("prev", "action_diff_file_prev", id="difffile-prev"),
                     LinkButton("next", "action_diff_file_next", id="difffile-next"),
                     id="diff-toolbar",
                 )
-                yield Panel("Diff", DiffLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
                 yield Panel(
                     "Log",
                     RichLog(id="log", wrap=True, auto_scroll=True, max_lines=500),

@@ -181,11 +181,18 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
             label = app.query_one("#difffile-label", Static)
             assert label.content == "Files: 1 of 2"
 
+            # toolbar sits under the diff panel in the right column
+            right = app.query_one("#right")
+            ids = [child.id for child in right.children]
+            assert ids.index("diff-toolbar") == ids.index("diffpanel") + 1
+
             await pilot.click("#difffile-next")
             await pilot.pause()
             diff = app.query_one("#diff")
             assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
             assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
+            # clicking a link focuses the diff panel
+            assert app.focused is diff
 
             await pilot.click("#difffile-prev")
             await pilot.pause()
