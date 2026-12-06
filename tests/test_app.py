@@ -200,6 +200,57 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
     run(main())
 
 
+def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
+    # three files on the feature branch; the last one is tiny, so its header
+    # sits within the final screenful and scroll_to clamps before reaching it
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "big1.txt", "line\n" * 60, "big one")
+    commit_file(repo_path, "big2.txt", "line\n" * 60, "big two")
+    commit_file(repo_path, "tiny.txt", "x\n", "tiny")
+    git(repo_path, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature" -> three-file diff
+            await pilot.pause()
+            assert len(app._diff_file_lines) == 4  # f.txt + big1 + big2 + tiny
+            label = app.query_one("#difffile-label", Static)
+            assert label.content == "Files: 1 of 4"
+
+            await pilot.click("#difffile-next")
+            await pilot.pause()
+            assert label.content == "Files: 2 of 4"
+
+            await pilot.click("#difffile-next")
+            await pilot.pause()
+            assert label.content == "Files: 3 of 4"
+
+            # the last header is below max scroll: the jump clamps at the
+            # bottom, but the indicator must still reach the last file
+            diff = app.query_one("#diff")
+            assert app._diff_file_lines[3] > diff.max_scroll_y
+            await pilot.click("#difffile-next")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == int(diff.max_scroll_y)  # clamped at bottom
+            assert label.content == "Files: 4 of 4"
+
+            # prev from the clamped position still lands on the previous header
+            await pilot.click("#difffile-prev")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == app._diff_file_lines[2]
+            assert label.content == "Files: 3 of 4"
+
+            # toolbar text must not be selectable (clicks must stay clicks)
+            assert app.query_one("#difffile-next").allow_select is False
+            assert app.query_one("#difffile-prev").allow_select is False
+            assert app.query_one("#difffile-label").allow_select is False
+
+    run(main())
+
+
 def test_commits_follow_selected_branch(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

@@ -129,7 +129,14 @@ class DiffLog(RichLog):
             app._update_diff_file_toolbar()
 
 
-class LinkButton(Static, can_focus=False):
+class ToolbarLabel(Static):
+    """Label in the diff toolbar; text selection disabled so mouse clicks
+    and double-clicks on the toolbar are never interpreted as selections."""
+
+    ALLOW_SELECT = False
+
+
+class LinkButton(ToolbarLabel, can_focus=False):
     """Clickable text that runs an app action; mouse-only, not keyboard-focusable."""
 
     def __init__(self, label: str, action: str, **kwargs):
@@ -378,7 +385,7 @@ class MygitApp(App[None]):
                     yield self._list_panel(panel_id)
             with Vertical(id="right"):
                 yield Horizontal(
-                    Static("", id="difffile-label"),
+                    ToolbarLabel("", id="difffile-label"),
                     LinkButton("prev", "action_diff_file_prev", id="difffile-prev"),
                     LinkButton("next", "action_diff_file_next", id="difffile-next"),
                     id="diff-toolbar",
@@ -799,8 +806,17 @@ class MygitApp(App[None]):
 
     # ---- diff file toolbar -------------------------------------------------
     def _current_diff_file_index(self) -> int:
-        """0-based index of the file section at (or above) the diff's scroll position."""
-        y = int(self.query_one("#diff", DiffLog).scroll_offset.y)
+        """0-based index of the file section at (or above) the diff's scroll position.
+
+        When the diff is scrolled to the very bottom, the top line can sit above
+        the last file's header even though that header is on screen (scroll_to
+        clamps there); in that case count headers down to the bottom edge, so
+        the indicator reaches the last file instead of stopping one short.
+        """
+        diff = self.query_one("#diff", DiffLog)
+        y = int(diff.scroll_offset.y)
+        if diff.max_scroll_y > 0 and y >= diff.max_scroll_y - 0.5:
+            y += diff.scrollable_content_region.height
         index = 0
         for i, line_no in enumerate(self._diff_file_lines):
             if line_no <= y:
