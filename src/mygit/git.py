@@ -171,11 +171,23 @@ class GitRepo:
         proc = self._run("pull", remote, branch, check=False)
         return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
 
-    def branch_exists(self, name: str) -> bool:
+    def ref_exists(self, ref: str) -> bool:
         return (
-            self._run("rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False).returncode
-            == 0
+            self._run("rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
         )
+
+    def branch_exists(self, name: str) -> bool:
+        return self.ref_exists(f"refs/heads/{name}")
+
+    def resolve_default_ref(self, name: str, remote: str | None = None) -> str | None:
+        """Resolve the configured default branch to a ref usable in diffs:
+        the local branch if present, else the remote-tracking ref
+        (``<remote>/<name>``); None if it exists nowhere."""
+        if self.ref_exists(f"refs/heads/{name}"):
+            return name
+        if remote and self.ref_exists(f"refs/remotes/{remote}/{name}"):
+            return f"{remote}/{name}"
+        return None
 
     def create_branch(self, name: str, base: str = "HEAD") -> None:
         self._run("branch", name, base)

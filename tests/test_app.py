@@ -941,8 +941,10 @@ def test_branches_first_startup_shows_branch_vs_default_diff(repo_path, config_e
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
+            # startup runs the same unified routine as always: Branches is the
+            # active selection panel and the current branch (feature) is selected
             title = app.query_one("#diffpanel").border_title
-            assert title == "[4] Diff: main...HEAD", title
+            assert title == "[4] Diff: main...feature", title
             diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in diff_text  # feature's change vs main
             # focusing the commits panel switches back to the latest commit diff
@@ -1150,5 +1152,201 @@ def test_ctrl_z_suspends_app(repo_path, config_env, monkeypatch):
             await pilot.press("ctrl+z")
             await pilot.pause()
             assert calls == [1]
+
+    run(main())
+
+
+@pytest.fixture
+def master_repo_path(tmp_path):
+    """A repo whose branches are master (current) + feature — no local 'main',
+    so the configured default branch ('main') resolves nowhere."""
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "master", ".")
+    git(r, "config", "user.email", "t@t")
+    git(r, "config", "user.name", "t")
+    commit_file(r, "a.txt", "one\n", "init")
+    git(r, "checkout", "-qb", "feature")
+    commit_file(r, "f.txt", "feat\n", "feature work")
+    git(r, "checkout", "-q", "master")
+    return r
+
+
+def test_refresh_racing_branch_selection_keeps_diff(repo_path, config_env):
+    # regression: a refresh (e.g. background fetch completing) rebuilding the
+    # Branches list must not leave the Diff panel stale/blank
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.press("2")
+            await pilot.pause()
+            await pilot.press("k")  # highlight "feature"; the Highlighted event is queued
+            app.refresh_all()  # races the queued event, as a fetch completion would
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
+            # a plain refresh with the selection retained keeps the diff too
+            app.refresh_all()
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
+            diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
+            assert "f.txt" in diff_text
+
+    run(main())
+
+
+def test_diff_scroll_kept_when_content_unchanged_reset_when_changed(repo_path, config_env):
+    commit_file(repo_path, "big.txt", "x\n" * 200, "big file on main")
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "big2.txt", "y\n" * 200, "big file on feature")
+    git(repo_path, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.press("2")
+            await pilot.press("k")  # feature -> multi-file diff
+            await pilot.pause()
+            diff = app.query_one("#diff")
+            diff.scroll_to(y=5, animate=False)
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 5
+            app.refresh_all()  # same content after refresh: scroll preserved
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 5
+            await pilot.press("3")  # Commits: different content -> scroll reset
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 0
+            assert app.query_one("#diffpanel").border_title.startswith("[4] Diff: commit")
+
+    run(main())
+
+
+def test_g_opens_fullscreen_modal_and_leaves_diff_panel_locked(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")  # current != default, so g has content
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            panel_title = app.query_one("#diffpanel").border_title
+            assert panel_title == "[4] Diff: main...feature"
+            await pilot.press("g")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "DiffModalScreen"
+            modal_text = "\n".join(s.text for s in app.screen.query_one("#modal-diff").lines)
+            assert "f.txt" in modal_text
+            # the Diff panel is untouched by the ad-hoc diff
+            assert app.query_one("#diffpanel").border_title == panel_title
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_d_in_commits_opens_fullscreen_modal(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("3")
+            await pilot.pause()
+            panel_title = app.query_one("#diffpanel").border_title
+            await pilot.press("d")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "DiffModalScreen"
+            assert "..HEAD" in app.screen._title
+            assert app.query_one("#diffpanel").border_title == panel_title
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_missing_default_branch_popup_set_writes_project_config(master_repo_path, config_env):
+    from textual.widgets import Input
+
+    async def main():
+        app = MygitApp(str(master_repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "DefaultBranchScreen"
+            # prepopulated with 'master' (the common default that exists locally)
+            assert app.screen.query_one("#default-branch-input", Input).value == "master"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            assert app.default_branch == "master"
+            content = (master_repo_path / "mygit.toml").read_text()
+            assert 'default_branch = "master"' in content
+            # branch-vs-default diffs work now
+            await pilot.press("2")
+            await pilot.press("k")  # highlight feature
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "[4] Diff: master...feature"
+
+    run(main())
+
+
+def test_missing_default_branch_popup_decline_quits(master_repo_path, config_env):
+    async def main():
+        app = MygitApp(str(master_repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "DefaultBranchScreen"
+            await pilot.press("escape")
+            await pilot.pause()
+            assert not (master_repo_path / "mygit.toml").exists()
+
+    run(main())
+
+
+def test_empty_repo_skips_default_branch_popup(tmp_path, config_env):
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main", ".")
+    git(r, "config", "user.email", "t@t")
+    git(r, "config", "user.name", "t")
+
+    async def main():
+        app = MygitApp(str(r))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"  # no popup
+            assert app.query_one("#diffpanel").border_title == "[4] Diff"
+
+    run(main())
+
+
+def test_default_branch_resolves_via_remote_tracking_ref(master_repo_path, tmp_path, config_env):
+    # give the repo an origin whose main exists only as a remote-tracking ref
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q", "-b", "main", ".")
+    git(other, "config", "user.email", "t@t")
+    git(other, "config", "user.name", "t")
+    commit_file(other, "a.txt", "one\n", "init")
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    git(other, "remote", "add", "origin", str(remote))
+    git(other, "push", "-q", "origin", "main")
+    git(master_repo_path, "remote", "add", "origin", str(remote))
+    git(master_repo_path, "fetch", "-q", "origin")
+
+    async def main():
+        app = MygitApp(str(master_repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            # origin/main exists -> no popup, and diffs use the tracking ref
+            assert app.screen.__class__.__name__ == "Screen"
+            await pilot.press("2")
+            await pilot.press("k")  # highlight feature
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title == "[4] Diff: origin/main...feature"
+            diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
+            assert "f.txt" in diff_text
 
     run(main())

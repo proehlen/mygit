@@ -20,14 +20,19 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from .config import load_effective_config, project_config_path, set_default_branch
+from .config import (
+    load_effective_config,
+    project_config_path,
+    set_default_branch,
+    set_project_default_branch,
+)
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("Global", [
-        ("1..4", "focus panels in order (numbers in panel titles; order can be changed per project with first_panel in mygit.toml)"),
+        ("1..4", "focus panels in order (numbers in panel titles; the first three panels can be reordered per project with first_panel in mygit.toml)"),
         ("j / k", "move down / up in lists (arrow keys work too); scroll in Diff/Graph"),
         ("tab", "cycle panels"),
         ("r", "refresh"),
@@ -49,7 +54,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("d", "delete selected branch (git branch -d; fails if unmerged)"),
         ("D", "force delete selected branch (git branch -D; asks y/N first)"),
         ("arrows/j/k", "move the selected branch (Diff panel follows: selected vs default branch)"),
-        ("g", "diff current branch vs default branch"),
+        ("g", "diff current branch vs default branch (opens fullscreen, Diff panel stays unchanged)"),
         ("S", "set selected branch as the user-level default branch"),
         ("A", "abort an in-progress merge"),
         ("p", "pull the ACTIVE branch from the default remote (asks first if another branch is selected)"),
@@ -58,7 +63,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("[3] Commits panel", [
         ("3 again", "while in this section: toggle Commits list / Graph view (the section follows the branch selected in Branches, shown as '@ ref' in the title)"),
         ("arrows/j/k/enter", "move the selected commit (Diff panel follows with the commit's diff)"),
-        ("d", "diff selected commit vs current branch"),
+        ("d", "diff selected commit vs current branch (opens fullscreen, Diff panel stays unchanged)"),
     ]),
     ("[4] Diff panel", [
         ("arrows/j/k", "scroll"),
@@ -66,7 +71,8 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("mouse", "in a multi-file diff, click prev/next in the toolbar below the panel to jump between files (focuses the diff)"),
     ]),
     ("Note", [
-        ("", "the diff panel always reflects the active panel: the selected file / branch / commit, blank when the active panel has nothing to show (e.g. a clean working tree in Files)"),
+        ("", "the diff panel always shows the selection of the last active panel among Files/Branches/Commits (activating a panel shows its current selection); blank when that panel has nothing to show (e.g. a clean working tree in Files)"),
+        ("", "the diff view scrolls back to the top only when its content actually changes"),
     ]),
 ]
 
@@ -84,31 +90,33 @@ def build_help_table() -> Table:
     return table
 
 
-class FilesList(ListView):
-    """File list that shows the highlighted file's diff when focused."""
+class _SelectionList(ListView):
+    """Base for the three diff-selection panels.
+
+    Activating the panel (focus) makes it the active diff-selection panel and
+    re-runs the app's single diff routine, so the Diff panel always shows this
+    panel's current selection.
+    """
+
+    panel_id: str = ""
 
     def _on_focus(self, event: events.Focus) -> None:
-        show = getattr(self.app, "_show_highlighted_file", None)
-        if show is not None:
-            show()
+        app = self.app
+        if isinstance(app, MygitApp):
+            app._active_selection_panel = self.panel_id
+            app.update_diff()
 
 
-class CommitsList(ListView):
-    """Commit list that shows the highlighted commit's diff when focused."""
-
-    def _on_focus(self, event: events.Focus) -> None:
-        show = getattr(self.app, "_show_highlighted_commit", None)
-        if show is not None:
-            show()
+class FilesList(_SelectionList):
+    panel_id = "files"
 
 
-class BranchesList(ListView):
-    """Branch list that shows the highlighted branch's diff vs default when focused."""
+class CommitsList(_SelectionList):
+    panel_id = "commits"
 
-    def _on_focus(self, event: events.Focus) -> None:
-        show = getattr(self.app, "_show_highlighted_branch", None)
-        if show is not None:
-            show()
+
+class BranchesList(_SelectionList):
+    panel_id = "branches"
 
 
 class Panel(Vertical):
@@ -257,6 +265,92 @@ class ConfirmScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class DiffModalScreen(ModalScreen[None]):
+    """Near-fullscreen, scroll-only view for ad-hoc diffs (g, d in Commits).
+
+    The Diff panel stays locked to the last selection-panel selection; these
+    one-off diffs open here instead. Scroll with arrows or j/k; q/esc/enter
+    closes.
+    """
+
+    BINDINGS = [
+        Binding("q", "close", show=False),
+        Binding("escape", "close", show=False),
+        Binding("enter", "close", show=False),
+        Binding("j", "scroll_down", show=False),
+        Binding("k", "scroll_up", show=False),
+    ]
+
+    def __init__(self, title: str, text: str):
+        super().__init__()
+        self._title = title
+        self._text = text
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="modal-diff-box"):
+            yield Label(self._title, id="modal-diff-title", markup=False)
+            yield RichLog(id="modal-diff", wrap=True, auto_scroll=False)
+
+    def on_mount(self) -> None:
+        app = self.app
+        log = self.query_one("#modal-diff", RichLog)
+        if isinstance(app, MygitApp):
+            app._render_diff(log, self._text)
+        log.scroll_home(animate=False)
+        log.focus()
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+    def action_scroll_down(self) -> None:
+        self.query_one("#modal-diff", RichLog).scroll_down(animate=False)
+
+    def action_scroll_up(self) -> None:
+        self.query_one("#modal-diff", RichLog).scroll_up(animate=False)
+
+
+class DefaultBranchScreen(ModalScreen[str | None]):
+    """Startup error shown when the configured default branch does not resolve
+    in this repo (no local branch and no remote-tracking ref of that name).
+
+    Enter sets the entered branch as the project default, written to
+    ``mygit.toml`` in the repo root; Esc declines and quits the app.
+    """
+
+    BINDINGS = [Binding("escape", "cancel", show=False)]
+
+    def __init__(self, default: str, suggestion: str, remote: str):
+        super().__init__()
+        self._default = default
+        self._suggestion = suggestion
+        self._remote = remote
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="default-branch-box"):
+            yield Label(
+                f"Default branch '{self._default}' does not exist in this repository\n"
+                f"(no local branch '{self._default}' and no '{self._remote}/{self._default}').\n\n"
+                "Set the project default branch below — it is written to mygit.toml\n"
+                "in the repository root — or press esc to quit.\n\n"
+                "[enter] set default branch   [esc] quit",
+                id="default-branch-label",
+                markup=False,
+            )
+            yield Input(value=self._suggestion, id="default-branch-input")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#default-branch-input", Input).focus()
+
+    @on(Input.Submitted)
+    def _submit(self, event: Input.Submitted) -> None:
+        value = event.value.strip()
+        self.dismiss(value or None)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class MygitApp(App[None]):
     TITLE = "mygit"
 
@@ -285,6 +379,20 @@ class MygitApp(App[None]):
         width: 62; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
     }
+    DiffModalScreen { align: center middle; }
+    #modal-diff-box {
+        width: 96%; height: 92%; padding: 0 1;
+        border: round $accent; background: $surface;
+    }
+    #modal-diff-title { padding-top: 1; text-style: bold; }
+    #modal-diff { height: 1fr; }
+    DefaultBranchScreen { align: center middle; }
+    #default-branch-box {
+        width: 72; height: auto; padding: 1 2;
+        border: round $accent; background: $surface;
+    }
+    #default-branch-label { width: 100%; height: auto; }
+    #default-branch-input { width: 100%; }
     #prompt-label { width: 100%; height: auto; }
     #help-box {
         width: auto; max-width: 96%; height: auto; max-height: 90%;
@@ -352,17 +460,16 @@ class MygitApp(App[None]):
             order.insert(0, first)
         self.panel_order = order
         self.panel_keys = {panel: i + 1 for i, panel in enumerate(order)}
-        self._startup_branch_diff = False
-        self._startup_done = False
-        # startup echoes for the files list: the initial refresh posts one
-        # Highlighted and (when files is the first panel) one Focus event.
-        # Consume them explicitly — their ordering against _finish_startup
-        # is not deterministic, so the startup diff (selected file / blank /
-        # latest commit / branch-vs-default) must not be clobbered by them.
-        self._files_startup_echo = True
-        self._files_startup_focus = order[0] == "files"
+        # the diff-selection panel (Files/Branches/Commits) whose selection the
+        # Diff panel currently shows; starts as the first panel and changes
+        # whenever one of the three lists gains focus
+        self._active_selection_panel = order[0]
         self._commits_view = "list"  # or "graph"
         self._diff_file_lines: list[int] = []  # RichLog line index of each "diff --git" header
+        # last rendered diff, so update_diff() can tell whether the content
+        # actually changed (only then is the scroll position reset)
+        self._last_diff_text: str | None = None
+        self._last_diff_title: str | None = None
         self._branches_selected_name: str | None = None
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
         self._fetch_timer: Timer | None = None  # periodic fetch timer, paused while unfocused
@@ -429,18 +536,35 @@ class MygitApp(App[None]):
         project_cfg = project_config_path(self.repo.root)
         if os.path.exists(project_cfg):
             self._log(f"project config: {project_cfg}")
-        self._startup_branch_diff = (
-            self.panel_order[0] == "branches"
-            and self.repo.current_branch != self.default_branch
-            and self.repo.branch_exists(self.default_branch)
-        )
+        # refresh_all() runs the unified diff routine, so the startup diff is
+        # just the first panel's current selection — same routine as always
         self.refresh_all()
         self._maybe_fetch()
         if self.fetch_interval > 0:
             self._fetch_timer = self.set_interval(self.fetch_interval, self._maybe_fetch)
-        self._startup_diff()
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
-        self.call_after_refresh(self._finish_startup)
+        # if the configured default branch resolves nowhere in this repo, ask
+        # once at startup; declining quits. Empty repos are exempt (no commits
+        # yet, so there is nothing to diff against anyway).
+        if self.repo.has_commits() and self._default_ref() is None:
+            suggested = next(
+                (b for b in ("main", "master") if self.repo.branch_exists(b)),
+                None,
+            ) or self.repo.current_branch
+            self.push_screen(
+                DefaultBranchScreen(self.default_branch, suggested, self.default_remote),
+                self._on_default_branch_set,
+            )
+
+    def _on_default_branch_set(self, name: str | None) -> None:
+        if name is None:
+            self.exit()  # user declined to set a default branch
+            return
+        set_project_default_branch(self.repo.root, name)
+        self.config = load_effective_config(self.repo.root)
+        self.default_branch = self.config["default_branch"]
+        self._log(f"default branch set to '{name}' (written to mygit.toml)", "green")
+        self.refresh_all()
 
     def _maybe_fetch(self) -> None:
         """Fetch the default remote in a background worker (never blocks the UI)."""
@@ -516,28 +640,48 @@ class MygitApp(App[None]):
         suffix = f"  ⟳ {label}…" if label else ""
         self.query_one("#branchespanel", Panel).border_title = f"[{num}] Branches{suffix}"
 
-    def _finish_startup(self) -> None:
-        self._startup_done = True
-        # the diff panel follows the first panel from the start: the selected
-        # file's diff when Files is first, blank when the tree is clean (no
-        # file to diff); branch-vs-default when Branches is first, blank when
-        # already on the default branch; the latest commit when Commits is first
-        # (shown via the commits list's Highlighted echo)
-        first = self.panel_order[0]
-        if first == "files":
-            fs = getattr(self._selected("files"), "filestatus", None)
+    def _default_ref(self) -> str | None:
+        """The configured default branch resolved to a diffable ref: the local
+        branch if present, else the remote-tracking ref (<remote>/<name>)."""
+        remote = self.default_remote if self.repo.has_remote(self.default_remote) else None
+        return self.repo.resolve_default_ref(self.default_branch, remote)
+
+    def update_diff(self) -> None:
+        """The single routine that decides what the Diff panel shows.
+
+        The diff panel always reflects the last active diff-selection panel
+        (Files / Branches / Commits) and that panel's current selection:
+
+        - Files: the selected file vs HEAD (blank when the tree is clean)
+        - Branches: the selected branch vs the default branch (blank when the
+          selected branch IS the default or the default doesn't resolve)
+        - Commits: the selected commit's diff
+
+        It runs at startup, when a selection panel is activated (focus), when
+        its selection changes, and after every refresh — and it reads the
+        lists' current state rather than trusting event payloads, so the
+        panel can never go stale when a refresh rebuilds the lists.
+        """
+        panel = self._active_selection_panel
+        item = self._selected(panel)
+        if panel == "files":
+            fs = getattr(item, "filestatus", None)
             if fs is not None:
                 self._show_file_diff(fs)
             else:
+                self._blank_diff()  # clean tree: the active Files panel has no diff
+        elif panel == "branches":
+            branch = getattr(item, "branch", None)
+            if branch is not None:
+                self._show_branch_diff(branch)
+            else:
                 self._blank_diff()
-        elif first == "branches" and not self._startup_branch_diff:
-            self._blank_diff()
-
-    def _startup_diff(self) -> None:
-        """Branches-first projects start on the current-vs-default branch diff."""
-        if self._startup_branch_diff:
-            text = self.repo.diff_current_vs_default(self.default_branch)
-            self._show_diff(f"{self.default_branch}...HEAD", text)
+        elif panel == "commits":
+            commit = getattr(item, "commit", None)
+            if commit is not None:
+                self._show_commit(commit)
+            else:
+                self._blank_diff()
 
     # ---------------------------------------------------------------- helpers
     def _panel(self) -> str | None:
@@ -553,11 +697,9 @@ class MygitApp(App[None]):
     def _log(self, message: str, style: str = "") -> None:
         self.query_one("#log", RichLog).write(Text(message, style=style))
 
-    def _show_diff(self, title: str, text: str) -> None:
-        panel = self.query_one("#diffpanel", Panel)
-        panel.border_title = f"[{self.panel_keys['diff']}] Diff: {title}"
-        diff = self.query_one("#diff", RichLog)
-        diff.clear()
+    def _render_diff(self, log: RichLog, text: str) -> None:
+        """Write raw diff text into a RichLog (theme Syntax or git ANSI colors)."""
+        log.clear()
         if text.strip():
             lines = text.splitlines()
             if self.repo.color:
@@ -569,17 +711,32 @@ class MygitApp(App[None]):
                     # with SGR codes (e.g. "\x1b[1;34mdiff --git ..."), so a
                     # plain startswith would never match
                     if _ANSI_RE.sub("", line).startswith("diff --git"):
-                        diff.write(Text(""))  # blank line before each new file section
-                    diff.write(decoder.decode_line(line))
+                        log.write(Text(""))  # blank line before each new file section
+                    log.write(decoder.decode_line(line))
             else:
                 # blank line before each new file section so files don't bleed together
                 text = "\n".join(
                     ("\n" + line) if line.startswith("diff --git") else line
                     for line in lines
                 )
-                diff.write(Syntax(text, "diff", word_wrap=True))
+                log.write(Syntax(text, "diff", word_wrap=True))
         else:
-            diff.write(Text("(no changes)", style="dim"))
+            log.write(Text("(no changes)", style="dim"))
+
+    def _show_diff(self, title: str, text: str) -> None:
+        panel = self.query_one("#diffpanel", Panel)
+        full_title = f"[{self.panel_keys['diff']}] Diff: {title}"
+        if text == self._last_diff_text:
+            # content unchanged: keep the rendered lines and scroll position,
+            # only the title may change
+            panel.border_title = full_title
+            self._last_diff_title = full_title
+            return
+        self._last_diff_text = text
+        self._last_diff_title = full_title
+        panel.border_title = full_title
+        diff = self.query_one("#diff", RichLog)
+        self._render_diff(diff, text)
         diff.scroll_home(animate=False)
         # remember where each file section starts, for the toolbar's prev/next
         self._diff_file_lines = [
@@ -601,6 +758,9 @@ class MygitApp(App[None]):
         self._refresh_files()
         self._refresh_branches()
         self._refresh_commits()
+        # re-derive the diff from the active selection panel's current
+        # selection, so background fetches / actions can't leave it stale
+        self.update_diff()
 
     @staticmethod
     def _select(lv: ListView, target: int) -> None:
@@ -899,74 +1059,40 @@ class MygitApp(App[None]):
 
     @on(ListView.Highlighted)
     def _on_highlighted(self, event: ListView.Highlighted) -> None:
-        # moving through a list live-updates the diff panel (lazygit-style)
-        if event.list_view.id == "files":
-            if self._files_startup_echo:
-                # the initial refresh posts one Highlighted; ignore it so the
-                # startup diff (latest commit / branch-vs-default) is kept
-                if event.item is not None:
-                    self._files_startup_echo = False
-                return
-            if self._panel() != "files":
-                return  # only follow the highlight while the files panel is active
-            fs = getattr(event.item, "filestatus", None)
-            if fs is not None:
-                self._show_file_diff(fs)
-        elif event.list_view.id == "commits":
-            if self._panel() != "commits" and (self._startup_branch_diff or self._startup_done):
-                return  # startup echo, or the user is in another panel (e.g. branches)
-            commit = getattr(event.item, "commit", None)
-            if commit is not None:
-                self._show_commit(commit)
-        elif event.list_view.id == "branches":
-            if not self._startup_done or self._panel() != "branches":
-                return  # startup echo or the user is in another panel
-            if event.item is not None and event.item not in event.list_view.children:
-                return  # stale highlight from before the list was rebuilt
-            branch = getattr(event.item, "branch", None)
-            if branch is not None:
-                self._show_branch_diff(branch)
-                # the selected branch also drives the Commits/Graph section
-                # (_refresh_commits re-renders the graph when it is the visible view)
-                self._branches_selected_name = branch.name
-                self._refresh_commits()
-
-    def _show_highlighted_file(self) -> None:
-        if self._files_startup_focus:
-            # the initial focus at startup keeps the startup diff
-            self._files_startup_focus = False
+        # a selection change in the active diff-selection panel re-runs the
+        # unified diff routine; echoes from the other lists (e.g. startup
+        # rebuilds) are ignored. The routine reads the list's current state,
+        # so a highlight event that raced a list rebuild is harmless.
+        if event.list_view.id != self._active_selection_panel:
             return
-        fs = getattr(self._selected("files"), "filestatus", None)
-        if fs is not None:
-            self._show_file_diff(fs)
-        else:
-            self._blank_diff()  # clean tree: the active Files panel has no diff
+        if event.list_view.id == "branches":
+            # the selected branch also drives the Commits/Graph section
+            # (_refresh_commits re-renders the graph when it is the visible view)
+            branch = getattr(event.list_view.highlighted_child, "branch", None)
+            if branch is not None:
+                self._branches_selected_name = branch.name
+            self._refresh_commits()
+        self.update_diff()
 
     def _show_file_diff(self, fs: FileStatus) -> None:
         self._show_diff(f"file {fs.path} vs HEAD", self.repo.diff_file(fs.path))
 
-    def _show_highlighted_commit(self) -> None:
-        commit = getattr(self._selected("commits"), "commit", None)
-        if commit is not None:
-            self._show_commit(commit)
-
-    def _show_highlighted_branch(self) -> None:
-        if not self._startup_done:
-            return  # keep the startup diff (branch-vs-default or latest commit)
-        branch = getattr(self._selected("branches"), "branch", None)
-        if branch is not None:
-            self._show_branch_diff(branch)
-
     def _show_branch_diff(self, branch: Branch) -> None:
         """Diff of the selected branch against the default branch; blank if it is the default."""
-        if branch.name == self.default_branch or not self.repo.branch_exists(self.default_branch):
+        ref = self._default_ref()
+        if branch.name == self.default_branch or ref is None:
             self._blank_diff()
             return
-        text = self.repo.diff_branch_vs_default(branch.name, self.default_branch)
-        self._show_diff(f"{self.default_branch}...{branch.name}", text)
+        text = self.repo.diff_branch_vs_default(branch.name, ref)
+        self._show_diff(f"{ref}...{branch.name}", text)
 
     def _blank_diff(self) -> None:
-        self.query_one("#diffpanel", Panel).border_title = f"[{self.panel_keys['diff']}] Diff"
+        full_title = f"[{self.panel_keys['diff']}] Diff"
+        if self._last_diff_text == "" and self._last_diff_title == full_title:
+            return  # already blank: keep content and scroll position
+        self._last_diff_text = ""
+        self._last_diff_title = full_title
+        self.query_one("#diffpanel", Panel).border_title = full_title
         diff = self.query_one("#diff", RichLog)
         diff.clear()
         diff.scroll_home(animate=False)
@@ -1208,7 +1334,12 @@ class MygitApp(App[None]):
 
     # ---- diffs ------------------------------------------------------------
     def _diff_context(self) -> None:
-        """d in Commits/Files: diff the selected item against HEAD."""
+        """d in Commits/Files: ad-hoc diff against HEAD.
+
+        In Commits this opens a fullscreen modal (the Diff panel stays locked
+        to the selection-panel behavior); in Files it is the same diff the
+        selection already shows, so it goes to the Diff panel as before.
+        """
         panel = self._panel()
         if panel == "commits":
             item = self._selected("commits")
@@ -1216,7 +1347,7 @@ class MygitApp(App[None]):
             if commit is None:
                 return
             text = self.repo.diff_commit_vs_head(commit.sha)
-            self._show_diff(f"{commit.short}..HEAD", text)
+            self.push_screen(DiffModalScreen(f"{commit.short}..HEAD", text))
         elif panel == "files":
             item = self._selected("files")
             fs: FileStatus | None = getattr(item, "filestatus", None)
@@ -1224,15 +1355,17 @@ class MygitApp(App[None]):
                 self._show_file_diff(fs)
 
     def action_diff_default(self) -> None:
+        """g in Branches: current-vs-default diff in a fullscreen modal."""
         if self._panel() != "branches":
             return
-        if not self.repo.branch_exists(self.default_branch):
+        ref = self._default_ref()
+        if ref is None:
             self._log(
-                f"default branch '{self.default_branch}' does not exist in this repo", "red"
+                f"default branch '{self.default_branch}' does not resolve in this repo", "red"
             )
             return
-        text = self.repo.diff_current_vs_default(self.default_branch)
-        self._show_diff(f"{self.default_branch}...HEAD", text)
+        text = self.repo.diff_current_vs_default(ref)
+        self.push_screen(DiffModalScreen(f"{ref}...HEAD", text))
 
     def _show_commit(self, commit: Commit) -> None:
         text = self.repo.diff_commit(commit.sha)

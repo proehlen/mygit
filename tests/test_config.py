@@ -47,6 +47,27 @@ def test_project_config_invalid_panel_is_dropped(tmp_path):
     assert config.load_project_config(str(tmp_path)) == {}
 
 
+def test_project_config_diff_panel_not_allowed_as_first(tmp_path):
+    # first_panel may only reorder the three diff-selection panels, never Diff
+    (tmp_path / "mygit.toml").write_text('first_panel = "diff"\n')
+    assert config.load_project_config(str(tmp_path)) == {}
+
+
+def test_set_project_default_branch_writes_and_preserves(tmp_path):
+    (tmp_path / "mygit.toml").write_text('first_panel = "branches"\n')
+    config.set_project_default_branch(str(tmp_path), "master")
+    assert config.load_project_config(str(tmp_path)) == {
+        "first_panel": "branches",
+        "default_branch": "master",
+    }
+    # a second call replaces the value in place
+    config.set_project_default_branch(str(tmp_path), "trunk")
+    assert config.load_project_config(str(tmp_path)) == {
+        "first_panel": "branches",
+        "default_branch": "trunk",
+    }
+
+
 def test_effective_config_project_overrides_user(tmp_path, monkeypatch):
     monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "user.json"))
     config.set_default_branch("trunk")

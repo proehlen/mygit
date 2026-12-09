@@ -10,8 +10,9 @@ Two levels, project overriding user:
 Known keys:
 
 - ``default_branch`` (str, default ``"main"``) — the GitHub-style default branch
-- ``first_panel`` (str, default ``"files"``) — panel focused on startup and
-  bound to the ``1`` key; one of ``files``, ``branches``, ``commits``, ``diff``
+- ``first_panel`` (str, default ``"files"``) — which of the three diff-selection
+  panels (``files``, ``branches``, ``commits``) is focused on startup and bound
+  to the ``1`` key; the other two follow in their default order, ``diff`` last
 - ``diff_colors`` (str, default ``"theme"``) — ``"theme"`` colors diffs via the
   Textual/Rich syntax theme, ``"git"`` uses the machine's git color config.
   User-level only: ``mygit.toml`` may NOT set this, since colors are a
@@ -45,7 +46,9 @@ import tomllib
 
 DEFAULT_BRANCH = "main"
 
-PANEL_IDS = ("files", "branches", "commits", "diff")
+# the three diff-selection panels; `first_panel` may reorder only these
+# (Diff/Log are viewers and always stay on the right)
+SELECTION_PANEL_IDS = ("files", "branches", "commits")
 
 DIFF_COLOR_MODES = ("theme", "git")
 
@@ -250,7 +253,7 @@ def load_project_config(repo_root: str) -> dict:
                     pass
         elif isinstance(value, str) and value.strip():
             cfg[key] = value.strip()
-    if cfg.get("first_panel") not in PANEL_IDS:
+    if cfg.get("first_panel") not in SELECTION_PANEL_IDS:
         cfg.pop("first_panel", None)
     return cfg
 
@@ -260,3 +263,28 @@ def load_effective_config(repo_root: str) -> dict:
     cfg = load_config()
     cfg.update(load_project_config(repo_root))
     return cfg
+
+
+def set_project_default_branch(repo_root: str, name: str) -> None:
+    """Write ``default_branch = "<name>"`` into the project ``mygit.toml``,
+    preserving any other keys already present in the file."""
+    name = name.strip()
+    if not name:
+        raise ValueError("default branch name must not be empty")
+    path = project_config_path(repo_root)
+    lines: list[str] = []
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    new_line = f'default_branch = "{name}"'
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("default_branch") and "=" in stripped and not stripped.startswith("#"):
+            lines[i] = new_line
+            break
+    else:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append(new_line)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
