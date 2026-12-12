@@ -58,6 +58,16 @@ def test_commits(repo):
     assert commits[1].subject == "init"
 
 
+def test_unique_commits(repo):
+    commit_file(repo, "b.txt", "two\n", "second")
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    feature_head = repo.commits("feature")[0].sha
+    assert repo.unique_commits("feature", "main") == {feature_head}
+    assert repo.unique_commits("main", "main") == set()
+
+
 def test_diff_branch_vs_current(repo):
     repo.create_branch("feature")
     repo.checkout("feature")

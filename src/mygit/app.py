@@ -894,10 +894,23 @@ class MygitApp(App[None]):
         lv = self.query_one("#commits", ListView)
         ref = self._commits_ref()
         commits = self.repo.commits(ref)
+        # commits reachable from the shown ref but not from the default branch
+        # get highlighted; viewing the default branch itself highlights nothing
+        default_ref = self._default_ref()
+        unique = (
+            self.repo.unique_commits(ref, default_ref)
+            if default_ref and ref not in (self.default_branch, default_ref)
+            else set()
+        )
+        color = self.config.get("unique_commit_color", "green")
         lv.remove_children()
         for c in commits:
+            if c.sha in unique:
+                main_label = Label(f"[{color}][b]{c.short}[/b] {c.subject}[/{color}]")
+            else:
+                main_label = Label(f"[b]{c.short}[/b] {c.subject}")
             item = ListItem(
-                Label(f"[b]{c.short}[/b] {c.subject}"),
+                main_label,
                 Label(f"[dim]{c.author} · {c.relative}[/dim]"),
             )
             item.commit = c

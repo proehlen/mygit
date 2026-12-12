@@ -336,6 +336,33 @@ def test_commits_follow_selected_branch(repo_path, config_env):
     run(main())
 
 
+def test_unique_commits_colored_in_commits_panel(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+
+            def styles(item):
+                return {str(span.style) for span in item.children[0].render().spans}
+
+            # on main (the default branch) nothing is highlighted
+            assert all("green" not in styles(i) for i in commits.children)
+            # selecting "feature" highlights only the commit not in main
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature"
+            await pilot.pause()
+            by_subject = {i.commit.subject: i for i in commits.children}
+            assert "green" in styles(by_subject["feature work"])
+            assert "green" not in styles(by_subject["init"])
+            # back on main: no highlight again
+            await pilot.press("j")  # highlight main
+            await pilot.pause()
+            assert all("green" not in styles(i) for i in commits.children)
+
+    run(main())
+
+
 def test_press_3_toggles_commits_graph_views(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

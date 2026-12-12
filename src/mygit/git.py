@@ -226,6 +226,16 @@ class GitRepo:
             )
         return result
 
+    def unique_commits(self, ref: str, default: str) -> set[str]:
+        """Full SHAs of commits reachable from `ref` but not from `default`
+        (the ``default..ref`` range that ``git log default..ref`` lists)."""
+        if not self.has_commits():
+            return set()
+        proc = self._run("rev-list", f"{default}..{ref}", check=False)
+        if proc.returncode != 0:
+            return set()
+        return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
+
     def log_graph(self, ref: str = "HEAD", limit: int = 500) -> str:
         """ASCII commit graph of a ref (lazygit-style log view)."""
         proc = self._run(

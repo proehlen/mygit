@@ -36,6 +36,9 @@ Known keys:
   file with its git status: ``"nerd"`` uses Nerd Font glyphs (requires a Nerd
   Font in the terminal), ``"ascii"`` uses plain letters, ``"off"`` shows no
   prefix. User-level only.
+- ``unique_commit_color`` (str, default ``"green"``) — the Rich color used in
+  the Commits panel for commits that are not in the default branch (the
+  ``default..ref`` range). Any Rich color name or hex value. User-level only.
 """
 
 from __future__ import annotations
@@ -70,6 +73,7 @@ DEFAULTS = {
     "fetch_interval": 180,
     "title": "mygit",
     "file_icons": "nerd",
+    "unique_commit_color": "green",
 }
 
 
@@ -110,6 +114,8 @@ def load_config() -> dict:
         cfg["file_icons"] = "nerd"
     if not isinstance(cfg.get("title"), str) or not cfg["title"].strip():
         cfg["title"] = "mygit"
+    if not isinstance(cfg.get("unique_commit_color"), str) or not cfg["unique_commit_color"].strip():
+        cfg["unique_commit_color"] = "green"
     for bool_key in ("merge_no_ff", "switch_on_create"):
         if bool_key in cfg:
             cfg[bool_key] = _as_bool(cfg[bool_key])
