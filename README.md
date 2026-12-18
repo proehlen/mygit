@@ -49,7 +49,7 @@ Run the tests with `uv run pytest`.
 | `a` / `u` | Files | stage all / unstage all |
 | `c` | Files | commit staged changes |
 | `enter` | Files | diff file vs HEAD |
-| `enter` | Branches | switch to branch |
+| `enter` / double-click | Branches | switch to branch (a single click only selects it, like the arrow keys) |
 | `n` | Branches | create branch (start point prefilled with selected branch; switches to it unless `switch_on_create=false`) |
 | `m` | Branches | merge selected branch into current branch |
 | arrows / `j` `k` / `enter` | Branches | move the selected branch (Diff panel follows: selected vs default branch, blank if default) |

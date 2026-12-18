@@ -67,7 +67,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("enter", "diff file against HEAD"),
     ]),
     ("[2] Branches panel", [
-        ("enter", "switch to selected branch"),
+        ("enter / double-click", "switch to selected branch (a single click only selects it)"),
         ("n", "create new branch (start point prefilled with the selected branch; switches to it unless switch_on_create=false)"),
         ("m", "merge selected branch into the current branch (--no-ff if merge_no_ff is set)"),
         ("d", "delete selected branch (git branch -d; fails if unmerged)"),
@@ -137,6 +137,39 @@ class CommitsList(_SelectionList):
 
 class BranchesList(_SelectionList):
     panel_id = "branches"
+
+
+class BranchLabel(Label):
+    """Branch row label; text selection disabled so the double-click that
+    switches branches is never interpreted as a text selection."""
+
+    ALLOW_SELECT = False
+
+
+class BranchItem(ListItem):
+    """A row in the Branches panel.
+
+    A single click only moves the highlight (like the arrow keys); a
+    double-click selects the row, which switches to that branch. Enter
+    keeps working as before.
+    """
+
+    def on_click(self, event: events.Click) -> None:
+        if event.chain >= 2:
+            # double-click: let the default flow run (ListItem._on_click posts
+            # _ChildClicked, ListView turns that into ListView.Selected, and
+            # the app switches to the branch)
+            return
+        # Single click: suppress ListItem's default click handling, which
+        # would select the row and switch branches. Handlers are dispatched
+        # most-derived class first, so prevent_default() here keeps
+        # ListItem._on_click from running for this event; move the highlight
+        # instead, exactly like the arrow keys do.
+        event.prevent_default()
+        list_view = self.parent
+        if isinstance(list_view, ListView):
+            list_view.focus()
+            list_view.index = list(list_view.children).index(self)
 
 
 class Panel(Vertical):
@@ -1090,7 +1123,7 @@ class MygitApp(App[None]):
                     suffix += f"  ↑{b.ahead}"
                 if b.behind:
                     suffix += f"  ↓{b.behind}"
-            item = ListItem(Label(f"{marker} {b.name}{suffix}", markup=False))
+            item = BranchItem(BranchLabel(f"{marker} {b.name}{suffix}", markup=False))
             item.branch = b
             item.row_text = f"{marker} {b.name}{suffix}"
             lv.append(item)

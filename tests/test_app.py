@@ -75,6 +75,29 @@ def test_switch_branch_via_enter(repo_path, config_env):
     run(main())
 
 
+def test_branch_click_selects_double_click_switches(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")  # focus branches
+            branches = app.query_one("#branches", ListView)
+            feature = next(
+                item for item in branches.children if "feature" in item.row_text
+            )
+            # single click: only the highlight moves, the branch does not switch
+            await pilot.click(feature)
+            await pilot.pause()
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+            assert branches.highlighted_child is feature
+            # double-click: switches to the branch
+            await pilot.click(feature, times=2)
+            await pilot.pause()
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
+
+    run(main())
+
+
 def test_create_branch_via_prompt(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
