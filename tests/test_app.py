@@ -1500,3 +1500,136 @@ def test_unique_commit_color_literal_rich_color_still_works(repo_path, config_en
             assert "magenta" in styles
 
     run(main())
+
+
+def _segment_colors(log):
+    """Map stripped segment text -> rich Color for a RichLog's rendered lines."""
+    seen = {}
+    for strip in log.lines:
+        for seg in strip._segments:
+            if seg.text.strip() and seg.style is not None and seg.style.color is not None:
+                seen.setdefault(seg.text.strip(), seg.style.color)
+    return seen
+
+
+def test_theme_switch_rerenders_diff_and_log(repo_path, config_env):
+    from rich.color import Color
+    from textual.widgets import RichLog
+
+    (repo_path / "a.txt").write_text("changed\n")  # unstaged modification
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            diff = app.query_one("#diff", RichLog)
+            old = app.get_css_variables()
+            assert _segment_colors(diff)["+changed"] == Color.parse(old["success"])
+
+            app._log("theme switch test", "success")
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.pause()
+            await pilot.pause()
+
+            new = app.get_css_variables()
+            assert new["success"] != old["success"]
+            # diff re-rendered with the new theme's colors
+            colors = _segment_colors(diff)
+            assert colors["+changed"] == Color.parse(new["success"])
+            assert Color.parse(old["success"]) not in colors.values()
+            # log history re-resolved too
+            log = app.query_one("#log", RichLog)
+            log_text = "\n".join(s.text for s in log.lines)
+            assert "theme switch test" in log_text
+            assert _segment_colors(log)["theme switch test"] == Color.parse(new["success"])
+
+    run(main())
+
+
+def test_theme_switch_preserves_selection_and_updates_lists(repo_path, config_env):
+    (repo_path / "b.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")  # branches panel
+            await pilot.press("k")  # highlight "feature"
+            await pilot.pause()
+            branches = app.query_one("#branches", ListView)
+            assert branches.highlighted_child.branch.name == "feature"
+
+            old = app.get_css_variables()
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.pause()
+            await pilot.pause()
+
+            new = app.get_css_variables()
+            # selection survived the refresh
+            assert branches.highlighted_child.branch.name == "feature"
+            # commits panel re-resolved the unique-commit highlight
+            commits = app.query_one("#commits", ListView)
+            by_subject = {i.commit.subject: i for i in commits.children}
+            styles = {
+                str(span.style)
+                for span in by_subject["feature work"].children[0].render().spans
+            }
+            assert new["success"] in styles
+            assert old["success"] not in styles
+            # files panel icons re-resolved
+            files = app.query_one("#files", ListView)
+            labels = [getattr(i.query_one(Label), "_Static__content") for i in files.children]
+            untracked = next(l for l in labels if l.plain.endswith("b.txt"))
+            assert untracked.spans[0].style == new["primary"]
+
+    run(main())
+
+
+def test_theme_switch_rerenders_modal_diff_and_help(repo_path, config_env):
+    from rich.color import Color
+    from textual.widgets import RichLog, Static
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")  # branches panel
+            await pilot.press("k")  # highlight "feature"
+            await pilot.press("enter")  # switch to it
+            await pilot.pause()
+            await pilot.press("g")  # ad-hoc diff vs default -> modal
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "DiffModalScreen"
+            modal_log = app.screen.query_one("#modal-diff", RichLog)
+            old = app.get_css_variables()
+            assert _segment_colors(modal_log)["+feat"] == Color.parse(old["success"])
+
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.pause()
+            await pilot.pause()
+            new = app.get_css_variables()
+            assert _segment_colors(modal_log)["+feat"] == Color.parse(new["success"])
+            await pilot.press("q")  # close modal
+            await pilot.pause()
+
+            await pilot.press("?")  # help screen
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "HelpScreen"
+            table = app.screen.query_one("#help-box", Static).content
+            assert table.columns[0].style == f"bold {new['primary']}"
+            app.theme = "textual-dark"
+            await pilot.pause()
+            await pilot.pause()
+            await pilot.pause()
+            table = app.screen.query_one("#help-box", Static).content
+            assert table.columns[0].style == (
+                f"bold {app.get_css_variables()['primary']}"
+            )
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())

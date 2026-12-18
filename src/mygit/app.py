@@ -10,6 +10,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
+from textual.theme import Theme
 from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
 import os
@@ -213,12 +214,31 @@ class HelpScreen(ModalScreen[None]):
         Binding("enter", "close", show=False),
     ]
 
-    def __init__(self, key_style: str = "bold cyan") -> None:
+    def __init__(self, key_style: str = "bold primary") -> None:
         super().__init__()
+        # semantic style for the Key column, resolved against the app theme
         self._key_style = key_style
 
     def compose(self) -> ComposeResult:
-        yield Static(build_help_table(self._key_style), id="help-box")
+        yield Static(id="help-box")
+
+    def on_mount(self) -> None:
+        self._refresh_table()
+        app = self.app
+        if isinstance(app, MygitApp):
+            app.theme_changed_signal.subscribe(self, self._on_theme_changed)
+
+    def _refresh_table(self) -> None:
+        app = self.app
+        style = (
+            app._resolve_style(self._key_style)
+            if isinstance(app, MygitApp)
+            else self._key_style
+        )
+        self.query_one("#help-box", Static).update(build_help_table(style))
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        self._refresh_table()
 
     def action_close(self) -> None:
         self.dismiss()
@@ -314,8 +334,18 @@ class DiffModalScreen(ModalScreen[None]):
         log = self.query_one("#modal-diff", RichLog)
         if isinstance(app, MygitApp):
             app._render_diff(log, self._text)
+            app.theme_changed_signal.subscribe(self, self._on_theme_changed)
         log.scroll_home(animate=False)
         log.focus()
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        """Re-render with the new theme's colors, keeping the scroll position."""
+        app = self.app
+        if isinstance(app, MygitApp):
+            log = self.query_one("#modal-diff", RichLog)
+            y = log.scroll_offset.y
+            app._render_diff(log, self._text)
+            log.scroll_to(y=y, animate=False)
 
     def action_close(self) -> None:
         self.dismiss()
@@ -460,6 +490,7 @@ class MygitApp(App[None]):
 
     PANEL_NAMES = {"files": "Files", "branches": "Branches", "commits": "Commits", "diff": "Diff"}
     DEFAULT_PANEL_ORDER = ["files", "branches", "commits", "diff"]
+    _LOG_HISTORY_LIMIT = 500
 
     def __init__(self, repo_path: str = "."):
         super().__init__()
@@ -494,6 +525,9 @@ class MygitApp(App[None]):
         self._branches_selected_name: str | None = None
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
         self._fetch_timer: Timer | None = None  # periodic fetch timer, paused while unfocused
+        # (message, semantic style) pairs for the log panel, so a theme switch
+        # can re-resolve their colors; bounded to keep memory flat
+        self._log_history: list[tuple[str, str]] = []
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
@@ -564,6 +598,9 @@ class MygitApp(App[None]):
         if self.fetch_interval > 0:
             self._fetch_timer = self.set_interval(self.fetch_interval, self._maybe_fetch)
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
+        # re-resolve theme-dependent colors when the theme is switched at
+        # runtime (command palette -> Theme); published after the CSS refresh
+        self.theme_changed_signal.subscribe(self, self._on_theme_changed)
         # if the configured default branch resolves nowhere in this repo, ask
         # once at startup; declining quits. Empty repos are exempt (no commits
         # yet, so there is nothing to diff against anyway).
@@ -758,7 +795,17 @@ class MygitApp(App[None]):
         }
 
     def _log(self, message: str, style: str = "") -> None:
+        self._log_history.append((message, style))
+        if len(self._log_history) > self._LOG_HISTORY_LIMIT:
+            del self._log_history[: len(self._log_history) - self._LOG_HISTORY_LIMIT]
         self.query_one("#log", RichLog).write(Text(message, style=self._resolve_style(style)))
+
+    def _rerender_log(self) -> None:
+        """Rewrite the log panel with colors resolved from the current theme."""
+        log = self.query_one("#log", RichLog)
+        log.clear()
+        for message, style in self._log_history:
+            log.write(Text(message, style=self._resolve_style(style)))
 
     def _render_diff(self, log: RichLog, text: str) -> None:
         """Write raw diff text into a RichLog (theme Syntax or git ANSI colors)."""
@@ -800,13 +847,41 @@ class MygitApp(App[None]):
         self._last_diff_title = full_title
         panel.border_title = full_title
         diff = self.query_one("#diff", RichLog)
-        self._render_diff(diff, text)
+        self._write_diff(diff, text)
         diff.scroll_home(animate=False)
+
+    def _write_diff(self, diff: RichLog, text: str) -> None:
+        """Render diff text into the panel's RichLog and refresh the
+        file-section bookkeeping. Shared by _show_diff and the theme-change
+        re-render so the two paths can't drift apart."""
+        self._render_diff(diff, text)
         # remember where each file section starts, for the toolbar's prev/next
         self._diff_file_lines = [
             i for i, strip in enumerate(diff.lines) if strip.text.startswith("diff --git")
         ]
         self._update_diff_file_toolbar()
+
+    def _rerender_diff(self) -> None:
+        """Re-render the current diff after a theme switch (its colors were
+        resolved from the previous theme), keeping the scroll position."""
+        if self._last_diff_text is None:
+            return
+        diff = self.query_one("#diff", RichLog)
+        y = diff.scroll_offset.y
+        self._write_diff(diff, self._last_diff_text)
+        diff.scroll_to(y=y, animate=False)
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        """Theme switched at runtime: re-render everything whose colors were
+        resolved from the previous theme (CSS-driven styles update themselves).
+
+        List selections and the diff scroll position are preserved.
+        """
+        self.repo.color_overrides = self._git_color_overrides()
+        self._refresh_files(preserve_selection=True)
+        self._refresh_commits(preserve_selection=True)  # also re-renders the graph if visible
+        self._rerender_diff()
+        self._rerender_log()
 
     def _prompt(self, text: str, default: str, callback) -> None:
         self.push_screen(TextPrompt(text, default), callback)
@@ -848,8 +923,11 @@ class MygitApp(App[None]):
 
         lv.call_after_refresh(enforce)
 
-    def _refresh_files(self) -> None:
+    def _refresh_files(self, *, preserve_selection: bool = False) -> None:
         lv = self.query_one("#files", ListView)
+        prev_row = (
+            getattr(lv.highlighted_child, "row_text", None) if preserve_selection else None
+        )
         lv.remove_children()
         icon_mode = self.config.get("file_icons", "nerd")
         for fs in self.repo.status():
@@ -865,7 +943,13 @@ class MygitApp(App[None]):
         if not self.repo.status():
             lv.append(ListItem(Label("(working tree clean)", markup=False)))
         if lv.children:
-            self._select(lv, 0)
+            target = 0
+            if prev_row is not None:
+                for i, item in enumerate(lv.children):
+                    if getattr(item, "row_text", None) == prev_row:
+                        target = i
+                        break
+            self._select(lv, target)
 
     @staticmethod
     def _file_glyph(xy: str, mode: str) -> tuple[str, str]:
@@ -956,8 +1040,12 @@ class MygitApp(App[None]):
         suffix = f" @ {ref}" if ref != self.repo.current_branch else ""
         self.query_one("#commitspanel", Panel).border_title = f"[{num}] {view}{suffix}"
 
-    def _refresh_commits(self) -> None:
+    def _refresh_commits(self, *, preserve_selection: bool = False) -> None:
         lv = self.query_one("#commits", ListView)
+        prev_sha = None
+        if preserve_selection:
+            commit = getattr(lv.highlighted_child, "commit", None)
+            prev_sha = commit.sha if commit is not None else None
         ref = self._commits_ref()
         commits = self.repo.commits(ref)
         # commits reachable from the shown ref but not from the default branch
@@ -985,7 +1073,14 @@ class MygitApp(App[None]):
         if not commits:
             lv.append(ListItem(Label("(no commits yet)", markup=False)))
         if lv.children:
-            self._select(lv, 0)
+            target = 0
+            if prev_sha is not None:
+                for i, item in enumerate(lv.children):
+                    c = getattr(item, "commit", None)
+                    if c is not None and c.sha == prev_sha:
+                        target = i
+                        break
+            self._select(lv, target)
         self._update_commits_title()
         if self._commits_view == "graph":
             # keep the visible graph in sync at the same points as the list
@@ -996,7 +1091,7 @@ class MygitApp(App[None]):
         self.exit()
 
     def action_help(self) -> None:
-        self.push_screen(HelpScreen(self._resolve_style("bold primary")))
+        self.push_screen(HelpScreen("bold primary"))
 
     def action_refresh(self) -> None:
         self._maybe_fetch()  # manual refresh forces a fetch of the default remote

@@ -103,6 +103,12 @@ also use semantic tokens resolved against the Textual theme; the
 `unique_commit_color` setting accepts a semantic token (`success`, `error`,
 `warning`, `accent`, `primary`) or any Rich color name/hex value.
 
+Switching the theme at runtime (command palette, Ctrl+P → Theme) re-renders
+everything whose colors were resolved from the old theme — diffs, file icons,
+commit highlights, the log panel, and any open modal diff or help screen —
+while preserving list selections and scroll positions. The choice is not
+persisted across sessions.
+
 ## Window title
 
 mygit sets the terminal window/tab title via the OSC 0 escape sequence
