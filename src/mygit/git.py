@@ -193,6 +193,25 @@ class GitRepo:
             return f"{remote}/{name}"
         return None
 
+    def upstream_ref(self, branch: str) -> str | None:
+        """The configured upstream of a local branch (e.g. ``origin/feature``)
+        if that ref exists locally; None when no upstream is configured, the
+        upstream ref has not been fetched, or `branch` is not a local branch."""
+        if not self.branch_exists(branch):
+            return None
+        proc = self._run(
+            "for-each-ref",
+            f"refs/heads/{branch}",
+            "--format=%(upstream:short)",
+            check=False,
+        )
+        upstream = proc.stdout.strip() if proc.returncode == 0 else ""
+        if not upstream:
+            return None
+        # %(upstream:short) reflects the configuration even when the
+        # remote-tracking ref was never fetched; require it to exist locally
+        return upstream if self.ref_exists(upstream) else None
+
     def create_branch(self, name: str, base: str = "HEAD") -> None:
         self._run("branch", name, base)
 
@@ -230,12 +249,12 @@ class GitRepo:
             )
         return result
 
-    def unique_commits(self, ref: str, default: str) -> set[str]:
-        """Full SHAs of commits reachable from `ref` but not from `default`
-        (the ``default..ref`` range that ``git log default..ref`` lists)."""
+    def unique_commits(self, ref: str, base: str) -> set[str]:
+        """Full SHAs of commits reachable from `ref` but not from `base`
+        (the ``base..ref`` range that ``git log base..ref`` lists)."""
         if not self.has_commits():
             return set()
-        proc = self._run("rev-list", f"{default}..{ref}", check=False)
+        proc = self._run("rev-list", f"{base}..{ref}", check=False)
         if proc.returncode != 0:
             return set()
         return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
