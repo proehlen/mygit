@@ -106,8 +106,38 @@ also use semantic tokens resolved against the Textual theme; the
 Switching the theme at runtime (command palette, Ctrl+P → Theme) re-renders
 everything whose colors were resolved from the old theme — diffs, file icons,
 commit highlights, the log panel, and any open modal diff or help screen —
-while preserving list selections and scroll positions. The choice is not
-persisted across sessions.
+while preserving list selections and scroll positions.
+
+## Theme
+
+The startup theme can be persisted at either config level (project wins over
+user, like other keys):
+
+```sh
+uv run mygit --set-theme nord        # user level: ~/.config/mygit/config.json
+```
+
+```toml
+# mygit.toml (project level)
+theme = "nord"
+```
+
+Or from within the app: change the theme live (Ctrl+P → Theme), then quit —
+mygit prompts whether to save the new theme to the user config, to the
+project `mygit.toml` (created if missing, updated in place otherwise), or not
+at all. Quitting without an in-session theme change exits silently, and
+switching back to the startup theme before quitting prompts nothing.
+
+If the current project has its own `theme` in `mygit.toml`, that override
+would mask a user-level save in this repo — so the prompt's user-level option
+says so explicitly, and choosing it removes the project's `theme` line (other
+keys in `mygit.toml` are preserved; the file is deleted if nothing remains).
+Other projects with their own `theme` key still override the user-level
+setting in their folders.
+
+Unknown theme names are ignored with a warning in the log panel. Without any
+configured theme, Textual's default applies (`textual-dark`, or the
+`TEXTUAL_THEME` environment variable if set).
 
 ## Window title
 
@@ -201,6 +231,9 @@ first_panel = "branches"
 
 # can also override the default branch per project
 default_branch = "develop"
+
+# and the startup theme (overrides the user-level theme for this project)
+theme = "nord"
 ```
 
 With `first_panel = "branches"`, the panel order becomes Branches, Files,

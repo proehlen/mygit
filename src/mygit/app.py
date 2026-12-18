@@ -24,10 +24,14 @@ from rich.table import Table
 from rich.text import Text
 
 from .config import (
+    clear_project_theme,
     load_effective_config,
+    load_project_config,
     project_config_path,
     set_default_branch,
     set_project_default_branch,
+    set_project_theme,
+    set_theme,
 )
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
 
@@ -303,6 +307,59 @@ class ConfirmScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class SaveThemeScreen(ModalScreen[str | None]):
+    """On quit after an in-session theme change: persist the new theme to the
+    user config, to the project mygit.toml, or not at all.
+
+    Dismisses with "user", "project", or None (don't save)."""
+
+    BINDINGS = [
+        Binding("u", "save_user", "Save for all projects"),
+        Binding("p", "save_project", "Save for this project"),
+        Binding("n", "dont_save", "Don't save"),
+        Binding("escape", "dont_save", show=False),
+        # quitting while the prompt is open means "don't save", not another prompt
+        Binding("q", "dont_save", show=False),
+        Binding("ctrl+q", "dont_save", show=False),
+    ]
+
+    def __init__(self, theme_name: str, project_theme: str | None = None) -> None:
+        super().__init__()
+        self._theme_name = theme_name
+        self._project_theme = project_theme
+
+    def compose(self) -> ComposeResult:
+        if self._project_theme:
+            # a project-level theme would mask a user-level save in this repo;
+            # disclose that choosing [u] removes it
+            user_option = (
+                "[u] Save for all projects (user config)\n"
+                f"    also removes this project's '{self._project_theme}'"
+                " override from mygit.toml"
+            )
+        else:
+            user_option = "[u] Save for all projects (user config)"
+        with Vertical(id="confirm-box"):
+            yield Label(
+                f"Theme changed to '{self._theme_name}'. Save this theme?\n\n"
+                f"{user_option}\n"
+                "[p] Save for this project only (mygit.toml)\n"
+                "[n] Don't save",
+                id="confirm-label",
+                markup=False,
+            )
+        yield Footer()
+
+    def action_save_user(self) -> None:
+        self.dismiss("user")
+
+    def action_save_project(self) -> None:
+        self.dismiss("project")
+
+    def action_dont_save(self) -> None:
+        self.dismiss(None)
+
+
 class DiffModalScreen(ModalScreen[None]):
     """Near-fullscreen, scroll-only view for ad-hoc diffs (g, d in Commits).
 
@@ -417,7 +474,7 @@ class MygitApp(App[None]):
     ListView, RichLog { height: 1fr; background: transparent; }
     #commits-view { height: 1fr; }
     #graph { display: none; }
-    TextPrompt, ConfirmScreen, HelpScreen, InfoScreen { align: center middle; }
+    TextPrompt, ConfirmScreen, HelpScreen, InfoScreen, SaveThemeScreen { align: center middle; }
     #info-box {
         width: 90; max-width: 96%; height: auto; max-height: 80%;
         padding: 1 2; border: round $accent; background: $surface;
@@ -455,6 +512,7 @@ class MygitApp(App[None]):
 
     BINDINGS = [
         Binding("q", "quit_app", "Quit"),
+        Binding("ctrl+q", "quit_app", "Quit", show=False),
         Binding("?", "help", "Help"),
         Binding("r", "refresh", "Refresh"),
         # Textual runs the tty in raw mode, so Ctrl-Z arrives as a key event
@@ -496,6 +554,21 @@ class MygitApp(App[None]):
         super().__init__()
         self.repo = GitRepo(repo_path)
         self.config = load_effective_config(self.repo.root)
+        # startup theme: explicit config (project winning over user) beats
+        # TEXTUAL_THEME / Textual's default; unknown names are ignored and
+        # reported in the log panel once mounted
+        self._invalid_theme = ""
+        configured_theme = str(self.config.get("theme") or "").strip()
+        if configured_theme:
+            if configured_theme in self.available_themes:
+                self.theme = configured_theme
+            else:
+                self._invalid_theme = configured_theme
+        # theme name at startup, to detect in-session changes when quitting;
+        # _startup_complete guards the theme-changed handler against the
+        # publish scheduled by applying the configured theme above
+        self._startup_theme = self.theme
+        self._startup_complete = False
         # "git" mode: git emits ANSI colors; its color.* slots are overridden
         # with the active theme's colors so the output stays theme-consistent
         self.repo.color = self.config["diff_colors"] == "git"
@@ -601,6 +674,12 @@ class MygitApp(App[None]):
         # re-resolve theme-dependent colors when the theme is switched at
         # runtime (command palette -> Theme); published after the CSS refresh
         self.theme_changed_signal.subscribe(self, self._on_theme_changed)
+        if self._invalid_theme:
+            self._log(
+                f"unknown theme '{self._invalid_theme}' in config; using '{self._startup_theme}'",
+                "warning",
+            )
+        self._startup_complete = True
         # if the configured default branch resolves nowhere in this repo, ask
         # once at startup; declining quits. Empty repos are exempt (no commits
         # yet, so there is nothing to diff against anyway).
@@ -877,6 +956,9 @@ class MygitApp(App[None]):
 
         List selections and the diff scroll position are preserved.
         """
+        if not self._startup_complete:
+            # the publish scheduled by applying the configured startup theme
+            return
         self.repo.color_overrides = self._git_color_overrides()
         self._refresh_files(preserve_selection=True)
         self._refresh_commits(preserve_selection=True)  # also re-renders the graph if visible
@@ -1088,6 +1170,32 @@ class MygitApp(App[None]):
 
     # ---------------------------------------------------------------- actions
     def action_quit_app(self) -> None:
+        if self.theme != self._startup_theme:
+            # theme changed during the session: offer to persist it
+            project_theme = load_project_config(self.repo.root).get("theme")
+            self.push_screen(
+                SaveThemeScreen(self.theme, project_theme), self._on_save_theme_choice
+            )
+        else:
+            self.exit()
+
+    def _on_save_theme_choice(self, choice: str | None) -> None:
+        """Handle the SaveThemeScreen result: "user", "project", or None."""
+        if choice is None:
+            self.exit()
+            return
+        try:
+            if choice == "user":
+                set_theme(self.theme)
+                # a project-level theme would mask the user-level save in this
+                # repo; the prompt disclosed its removal, so clear it
+                if load_project_config(self.repo.root).get("theme"):
+                    clear_project_theme(self.repo.root)
+            elif choice == "project":
+                set_project_theme(self.repo.root, self.theme)
+        except (OSError, ValueError) as exc:
+            self.push_screen(InfoScreen("could not save theme", str(exc)))
+            return
         self.exit()
 
     def action_help(self) -> None:

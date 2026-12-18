@@ -44,12 +44,20 @@ Known keys:
   ``default..ref`` range). A semantic token (``success``, ``error``,
   ``warning``, ``accent``, ``primary``) resolved against the active Textual
   theme, or any Rich color name or hex value. User-level only.
+- ``theme`` (str, default ``""`` = unset) — the Textual theme to start with
+  (e.g. ``"nord"``). Empty means Textual's default (``textual-dark``, or the
+  ``TEXTUAL_THEME`` environment variable if set). May be set at either level;
+  the project value wins. Unknown names are ignored with a warning in the log
+  panel. Can also be saved from within the app: quitting after a live theme
+  change (Ctrl+P → Theme) prompts to save the selection here or to the
+  project ``mygit.toml``.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import tomllib
 
 DEFAULT_BRANCH = "main"
@@ -66,7 +74,7 @@ PROJECT_CONFIG_NAME = "mygit.toml"
 
 # keys a project-level mygit.toml is allowed to override (user-level only keys
 # like diff_colors are deliberately excluded)
-PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff", "default_remote", "fetch_interval")
+PROJECT_KEYS = ("default_branch", "first_panel", "merge_no_ff", "default_remote", "fetch_interval", "theme")
 
 DEFAULTS = {
     "default_branch": DEFAULT_BRANCH,
@@ -79,6 +87,7 @@ DEFAULTS = {
     "title": "mygit",
     "file_icons": "nerd",
     "unique_commit_color": "success",
+    "theme": "",
 }
 
 
@@ -121,6 +130,8 @@ def load_config() -> dict:
         cfg["title"] = "mygit"
     if not isinstance(cfg.get("unique_commit_color"), str) or not cfg["unique_commit_color"].strip():
         cfg["unique_commit_color"] = "success"
+    if not isinstance(cfg.get("theme"), str):
+        cfg["theme"] = ""
     for bool_key in ("merge_no_ff", "switch_on_create"):
         if bool_key in cfg:
             cfg[bool_key] = _as_bool(cfg[bool_key])
@@ -215,6 +226,20 @@ def set_title(title: str) -> None:
     save_config(cfg)
 
 
+def get_theme() -> str:
+    """The configured user-level theme name, or "" if unset."""
+    return str(load_config().get("theme") or "")
+
+
+def set_theme(name: str) -> None:
+    name = name.strip()
+    if not name:
+        raise ValueError("theme name must not be empty")
+    cfg = load_config()
+    cfg["theme"] = name
+    save_config(cfg)
+
+
 def get_file_icons() -> str:
     mode = load_config().get("file_icons")
     return mode if mode in FILE_ICON_MODES else "nerd"
@@ -282,15 +307,66 @@ def set_project_default_branch(repo_root: str, name: str) -> None:
     name = name.strip()
     if not name:
         raise ValueError("default branch name must not be empty")
+    _set_project_str_key(repo_root, "default_branch", name)
+
+
+def set_project_theme(repo_root: str, name: str) -> None:
+    """Write ``theme = "<name>"`` into the project ``mygit.toml``, creating
+    the file if needed and preserving any other keys already present."""
+    name = name.strip()
+    if not name:
+        raise ValueError("theme name must not be empty")
+    _set_project_str_key(repo_root, "theme", name)
+
+
+def clear_project_theme(repo_root: str) -> bool:
+    """Remove the ``theme`` key from the project ``mygit.toml``, preserving
+    all other lines (commented-out theme lines are left alone). Deletes the
+    file if no content remains. Returns True if a theme line was removed.
+
+    Used when saving a theme at user level: a project-level theme would
+    otherwise mask the user-level setting in this repository.
+    """
+    path = project_config_path(repo_root)
+    if not os.path.exists(path):
+        return False
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    kept = [
+        line
+        for line in lines
+        if not (
+            re.match(r"theme\s*=", line.strip()) and not line.strip().startswith("#")
+        )
+    ]
+    if len(kept) == len(lines):
+        return False
+    while kept and not kept[-1].strip():
+        kept.pop()  # trailing blank lines (e.g. the separator before the key)
+    if not any(line.strip() for line in kept):
+        os.remove(path)
+    else:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(kept) + "\n")
+    return True
+
+
+def _set_project_str_key(repo_root: str, key: str, value: str) -> None:
+    """Set ``key = "<value>"`` in the project ``mygit.toml``: replace an
+    existing uncommented line for the key, else append it (creating the file
+    if needed), preserving all other lines."""
     path = project_config_path(repo_root)
     lines: list[str] = []
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as fh:
             lines = fh.read().splitlines()
-    new_line = f'default_branch = "{name}"'
+    new_line = f'{key} = "{value}"'
     for i, line in enumerate(lines):
         stripped = line.strip()
-        if stripped.startswith("default_branch") and "=" in stripped and not stripped.startswith("#"):
+        if (
+            re.match(rf"{re.escape(key)}\s*=", stripped)
+            and not stripped.startswith("#")
+        ):
             lines[i] = new_line
             break
     else:
