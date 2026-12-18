@@ -128,6 +128,13 @@ project `mygit.toml` (created if missing, updated in place otherwise), or not
 at all. Quitting without an in-session theme change exits silently, and
 switching back to the startup theme before quitting prompts nothing.
 
+If the current project has its own `theme` in `mygit.toml`, that override
+would mask a user-level save in this repo — so the prompt's user-level option
+says so explicitly, and choosing it removes the project's `theme` line (other
+keys in `mygit.toml` are preserved; the file is deleted if nothing remains).
+Other projects with their own `theme` key still override the user-level
+setting in their folders.
+
 Unknown theme names are ignored with a warning in the log panel. Without any
 configured theme, Textual's default applies (`textual-dark`, or the
 `TEXTUAL_THEME` environment variable if set).
