@@ -39,8 +39,10 @@ class GitRepo:
     def __init__(self, path: str, color: bool = False):
         self.path = os.path.abspath(path)
         # when True, git is invoked with -c color.ui=always so diff/show output
-        # carries the machine's git color config as ANSI escapes
+        # carries ANSI escapes; color_overrides maps git color.* slots to
+        # replacement colors (e.g. theme hex colors) injected via -c as well
         self.color = color
+        self.color_overrides: dict[str, str] = {}
         if not self.is_repo:
             raise GitError(f"not a git repository: {self.path}")
 
@@ -60,6 +62,8 @@ class GitRepo:
         argv = ["git", "-C", self.path]
         if self.color:
             argv += ["-c", "color.ui=always"]
+            for key, value in self.color_overrides.items():
+                argv += ["-c", f"{key}={value}"]
         argv += list(args)
         proc = subprocess.run(argv, capture_output=True, text=True)
         if check and proc.returncode != 0:
