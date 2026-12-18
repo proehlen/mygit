@@ -238,3 +238,25 @@ def test_project_theme_overrides_user(tmp_path, monkeypatch):
     # user level applies when the project sets no theme
     (tmp_path / "mygit.toml").write_text('default_branch = "main"\n')
     assert config.load_effective_config(str(tmp_path))["theme"] == "nord"
+
+
+def test_clear_project_theme(tmp_path):
+    toml = tmp_path / "mygit.toml"
+    # no file: nothing to do
+    assert config.clear_project_theme(str(tmp_path)) is False
+    # removes only the theme line, preserving other keys
+    toml.write_text('default_branch = "main"\ntheme = "gruvbox"\n')
+    assert config.clear_project_theme(str(tmp_path)) is True
+    assert toml.read_text() == 'default_branch = "main"\n'
+    # commented-out theme lines are left alone
+    toml.write_text('# theme = "gruvbox"\ndefault_branch = "main"\n')
+    assert config.clear_project_theme(str(tmp_path)) is False
+    assert toml.exists()
+    # a file containing only the theme key is deleted
+    toml.write_text('theme = "gruvbox"\n')
+    assert config.clear_project_theme(str(tmp_path)) is True
+    assert not toml.exists()
+    # trailing separator blank lines are tidied up
+    toml.write_text('default_branch = "main"\n\ntheme = "gruvbox"\n')
+    assert config.clear_project_theme(str(tmp_path)) is True
+    assert toml.read_text() == 'default_branch = "main"\n'

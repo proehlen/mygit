@@ -319,6 +319,38 @@ def set_project_theme(repo_root: str, name: str) -> None:
     _set_project_str_key(repo_root, "theme", name)
 
 
+def clear_project_theme(repo_root: str) -> bool:
+    """Remove the ``theme`` key from the project ``mygit.toml``, preserving
+    all other lines (commented-out theme lines are left alone). Deletes the
+    file if no content remains. Returns True if a theme line was removed.
+
+    Used when saving a theme at user level: a project-level theme would
+    otherwise mask the user-level setting in this repository.
+    """
+    path = project_config_path(repo_root)
+    if not os.path.exists(path):
+        return False
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    kept = [
+        line
+        for line in lines
+        if not (
+            re.match(r"theme\s*=", line.strip()) and not line.strip().startswith("#")
+        )
+    ]
+    if len(kept) == len(lines):
+        return False
+    while kept and not kept[-1].strip():
+        kept.pop()  # trailing blank lines (e.g. the separator before the key)
+    if not any(line.strip() for line in kept):
+        os.remove(path)
+    else:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(kept) + "\n")
+    return True
+
+
 def _set_project_str_key(repo_root: str, key: str, value: str) -> None:
     """Set ``key = "<value>"`` in the project ``mygit.toml``: replace an
     existing uncommented line for the key, else append it (creating the file

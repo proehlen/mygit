@@ -1707,6 +1707,9 @@ def test_quit_prompt_save_theme_to_user(repo_path, config_env):
             await pilot.press("q")
             await pilot.pause()
             assert app.screen.__class__.__name__ == "SaveThemeScreen"
+            # no project override in this repo: no removal disclosed
+            label = app.screen.query_one("#confirm-label", Label)
+            assert "override" not in str(getattr(label, "_Static__content"))
             await pilot.press("u")
             await pilot.pause()
         # app has exited; the user config now carries the theme
@@ -1771,5 +1774,37 @@ def test_ctrl_q_also_prompts_and_escape_dont_save(repo_path, config_env):
             await pilot.press("escape")
             await pilot.pause()
             assert app._exit
+
+    run(main())
+
+
+def test_quit_prompt_user_save_removes_project_override(repo_path, config_env):
+    import json
+
+    # project-level theme override exists (and wins at startup)
+    (repo_path / "mygit.toml").write_text('default_branch = "main"\ntheme = "gruvbox"\n')
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        assert app.theme == "gruvbox"
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "SaveThemeScreen"
+            # the prompt discloses the removal of the project override
+            label = app.screen.query_one("#confirm-label", Label)
+            content = str(getattr(label, "_Static__content"))
+            assert "removes this project's 'gruvbox' override" in content
+            await pilot.press("u")
+            await pilot.pause()
+        # user config saved...
+        assert json.loads(config_env.read_text())["theme"] == "nord"
+        # ...and the project override removed, other keys preserved
+        text = (repo_path / "mygit.toml").read_text()
+        assert "theme" not in text
+        assert 'default_branch = "main"' in text
 
     run(main())

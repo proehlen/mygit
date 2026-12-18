@@ -24,7 +24,9 @@ from rich.table import Table
 from rich.text import Text
 
 from .config import (
+    clear_project_theme,
     load_effective_config,
+    load_project_config,
     project_config_path,
     set_default_branch,
     set_project_default_branch,
@@ -321,15 +323,26 @@ class SaveThemeScreen(ModalScreen[str | None]):
         Binding("ctrl+q", "dont_save", show=False),
     ]
 
-    def __init__(self, theme_name: str) -> None:
+    def __init__(self, theme_name: str, project_theme: str | None = None) -> None:
         super().__init__()
         self._theme_name = theme_name
+        self._project_theme = project_theme
 
     def compose(self) -> ComposeResult:
+        if self._project_theme:
+            # a project-level theme would mask a user-level save in this repo;
+            # disclose that choosing [u] removes it
+            user_option = (
+                "[u] Save for all projects (user config)\n"
+                f"    also removes this project's '{self._project_theme}'"
+                " override from mygit.toml"
+            )
+        else:
+            user_option = "[u] Save for all projects (user config)"
         with Vertical(id="confirm-box"):
             yield Label(
                 f"Theme changed to '{self._theme_name}'. Save this theme?\n\n"
-                "[u] Save for all projects (user config)\n"
+                f"{user_option}\n"
                 "[p] Save for this project only (mygit.toml)\n"
                 "[n] Don't save",
                 id="confirm-label",
@@ -1159,7 +1172,10 @@ class MygitApp(App[None]):
     def action_quit_app(self) -> None:
         if self.theme != self._startup_theme:
             # theme changed during the session: offer to persist it
-            self.push_screen(SaveThemeScreen(self.theme), self._on_save_theme_choice)
+            project_theme = load_project_config(self.repo.root).get("theme")
+            self.push_screen(
+                SaveThemeScreen(self.theme, project_theme), self._on_save_theme_choice
+            )
         else:
             self.exit()
 
@@ -1171,6 +1187,10 @@ class MygitApp(App[None]):
         try:
             if choice == "user":
                 set_theme(self.theme)
+                # a project-level theme would mask the user-level save in this
+                # repo; the prompt disclosed its removal, so clear it
+                if load_project_config(self.repo.root).get("theme"):
+                    clear_project_theme(self.repo.root)
             elif choice == "project":
                 set_project_theme(self.repo.root, self.theme)
         except (OSError, ValueError) as exc:
