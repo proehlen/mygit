@@ -40,8 +40,9 @@ Known keys:
   Font in the terminal), ``"ascii"`` uses plain letters, ``"off"`` shows no
   prefix. User-level only.
 - ``unique_commit_color`` (str, default ``"success"``) — the color used in the
-  Commits panel for commits that are not in the default branch (the
-  ``default..ref`` range). A semantic token (``success``, ``error``,
+  Commits panel for commits that are not on the comparison base: the shown
+  branch's upstream when it has one (unpushed commits), otherwise the default
+  branch (the ``base..ref`` range). A semantic token (``success``, ``error``,
   ``warning``, ``accent``, ``primary``) resolved against the active Textual
   theme, or any Rich color name or hex value. User-level only.
 - ``theme`` (str, default ``""`` = unset) — the Textual theme to start with
