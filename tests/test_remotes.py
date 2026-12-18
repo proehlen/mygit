@@ -397,3 +397,94 @@ def test_default_remote_precedence(tmp_path, monkeypatch):
     assert load_effective_config(str(tmp_path))["default_remote"] == "upstream"
     (tmp_path / "mygit.toml").write_text('default_remote = "fork"\n')
     assert load_effective_config(str(tmp_path))["default_remote"] == "fork"
+
+
+def wait_for_fetch(app, pilot):
+    async def wait():
+        for _ in range(200):
+            if app._busy is None:
+                break
+            await pilot.pause(0.05)
+
+    return wait()
+
+
+def commit_styles(app, item):
+    success = app.get_css_variables()["success"]
+    return success in {str(span.style) for span in item.children[0].render().spans}
+
+
+def test_unpushed_commits_highlighted_when_branch_tracks_upstream(remote_env):
+    repo, remote = remote_env
+    git(repo, "checkout", "-qb", "feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    git(repo, "push", "-qu", "origin", "feature")
+    commit_file(repo, "w.txt", "wip\n", "wip")  # unpushed
+    git(repo, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await wait_for_fetch(app, pilot)
+            commits = app.query_one("#commits", ListView)
+            # select "feature" in Branches (current branch "main" starts highlighted)
+            await pilot.press("2")
+            await pilot.press("k")
+            await pilot.pause()
+            by_subject = {i.commit.subject: i for i in commits.children}
+            # "feature work" is on origin/feature: not highlighted even though
+            # it is not in main; only the unpushed "wip" commit is
+            assert not commit_styles(app, by_subject["feature work"])
+            assert commit_styles(app, by_subject["wip"])
+            assert not commit_styles(app, by_subject["init"])
+            title = app.query_one("#commitspanel").border_title
+            assert title == "[3] Commits @ feature (vs origin/feature)"
+
+    run(main())
+
+
+def test_unpushed_commits_on_default_branch_highlighted(remote_env):
+    repo, remote = remote_env
+    commit_file(repo, "l.txt", "local\n", "local commit")  # on main, not pushed
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await wait_for_fetch(app, pilot)
+            commits = app.query_one("#commits", ListView)
+            by_subject = {i.commit.subject: i for i in commits.children}
+            # main tracks origin/main: the unpushed local commit is highlighted
+            assert commit_styles(app, by_subject["local commit"])
+            assert not commit_styles(app, by_subject["init"])
+            title = app.query_one("#commitspanel").border_title
+            assert title == "[3] Commits (vs origin/main)"
+
+    run(main())
+
+
+def test_branch_without_upstream_falls_back_to_default_comparison(remote_env):
+    repo, remote = remote_env
+    git(repo, "checkout", "-qb", "feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    git(repo, "checkout", "-q", "main")
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await wait_for_fetch(app, pilot)
+            commits = app.query_one("#commits", ListView)
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature"
+            await pilot.pause()
+            by_subject = {i.commit.subject: i for i in commits.children}
+            # no upstream: falls back to comparing against the default branch
+            assert commit_styles(app, by_subject["feature work"])
+            assert not commit_styles(app, by_subject["init"])
+            # classic title, no "(vs ...)" suffix
+            title = app.query_one("#commitspanel").border_title
+            assert title == "[3] Commits @ feature"
+
+    run(main())

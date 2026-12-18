@@ -61,7 +61,7 @@ Run the tests with `uv run pytest`.
 | `p` / `P` | Branches | pull / push the **active** branch from/to the default remote (confirmation dialog if another branch is selected; failures shown in a dialog) |
 | `d` | Commits / Files | diff selected commit/file vs HEAD |
 | `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
-| — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch; HEAD before any branch selection) |
+| — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch, plus `(vs <upstream>)` when highlighting compares against the upstream; HEAD before any branch selection) |
 | arrows / `j` `k` / `enter` | Commits | move the selected commit (Diff panel follows with the commit's diff) |
 | `j` / `k` / arrows | Diff | scroll |
 
@@ -78,6 +78,20 @@ Set it from the UI with `D` on a branch, or from the shell:
 ```sh
 uv run mygit --set-default-branch main
 ```
+
+## Commit highlights
+
+In the Commits list, commits that are not on the comparison base are
+highlighted with `unique_commit_color`. The base is the shown branch's
+**upstream** (its configured remote-tracking branch, e.g. `origin/feature`)
+when that ref exists locally — so the highlight shows **unpushed commits** —
+and the default branch otherwise. Viewing the default branch itself
+highlights nothing, unless it has an upstream, in which case its unpushed
+commits are highlighted. When the upstream is the base, the panel title shows
+it as `(vs <ref>)`; the default-branch fallback keeps the classic title.
+Note the `↑n`/`↓n` markers in the Branches panel still compare against the
+same-named branch on the default remote (see *Remotes* below), so the two
+can occasionally disagree.
 
 ## Diff colors
 

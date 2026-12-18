@@ -81,6 +81,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("[3] Commits panel", [
         ("3 again", "while in this section: toggle Commits list / Graph view (the section follows the branch selected in Branches, shown as '@ ref' in the title)"),
+        ("highlight", "commits not on the shown branch's upstream (unpushed; title shows '(vs ...')), or not in the default branch when the branch has no upstream"),
         ("arrows/j/k/enter", "move the selected commit (Diff panel follows with the commit's diff)"),
         ("d", "diff selected commit vs current branch (opens fullscreen, Diff panel stays unchanged)"),
     ]),
@@ -596,6 +597,9 @@ class MygitApp(App[None]):
         self._last_diff_text: str | None = None
         self._last_diff_title: str | None = None
         self._branches_selected_name: str | None = None
+        # comparison base used for commit highlighting, set by _refresh_commits
+        self._commits_base_ref: str | None = None
+        self._commits_base_is_upstream: bool = False
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
         self._fetch_timer: Timer | None = None  # periodic fetch timer, paused while unfocused
         # (message, semantic style) pairs for the log panel, so a theme switch
@@ -1115,11 +1119,28 @@ class MygitApp(App[None]):
         """The branch the Commits/Graph section shows: the selected branch, else HEAD."""
         return self._branches_selected_name or self.repo.current_branch
 
+    def _commits_base(self, ref: str) -> tuple[str | None, bool]:
+        """(base, is_upstream) for commit highlighting: the shown branch's
+        upstream when it exists locally (unpushed commits), otherwise the
+        default branch ref. Base is None when viewing the default branch
+        itself without an upstream — nothing is highlighted then."""
+        upstream = self.repo.upstream_ref(ref)
+        if upstream is not None:
+            return upstream, True
+        default_ref = self._default_ref()
+        if default_ref and ref not in (self.default_branch, default_ref):
+            return default_ref, False
+        return None, False
+
     def _update_commits_title(self) -> None:
         num = self.panel_keys["commits"]
         view = "Graph" if self._commits_view == "graph" else "Commits"
         ref = self._commits_ref()
         suffix = f" @ {ref}" if ref != self.repo.current_branch else ""
+        if self._commits_base_ref and self._commits_base_is_upstream:
+            # upstream-based highlighting (unpushed commits) is called out in
+            # the title; the default-branch fallback keeps the classic title
+            suffix += f" (vs {self._commits_base_ref})"
         self.query_one("#commitspanel", Panel).border_title = f"[{num}] {view}{suffix}"
 
     def _refresh_commits(self, *, preserve_selection: bool = False) -> None:
@@ -1130,12 +1151,14 @@ class MygitApp(App[None]):
             prev_sha = commit.sha if commit is not None else None
         ref = self._commits_ref()
         commits = self.repo.commits(ref)
-        # commits reachable from the shown ref but not from the default branch
-        # get highlighted; viewing the default branch itself highlights nothing
-        default_ref = self._default_ref()
+        # commits reachable from the shown ref but not from the comparison
+        # base get highlighted: the branch's upstream when it has one
+        # (unpushed commits), otherwise the default branch; viewing the
+        # default branch itself highlights nothing unless it has an upstream
+        self._commits_base_ref, self._commits_base_is_upstream = self._commits_base(ref)
         unique = (
-            self.repo.unique_commits(ref, default_ref)
-            if default_ref and ref not in (self.default_branch, default_ref)
+            self.repo.unique_commits(ref, self._commits_base_ref)
+            if self._commits_base_ref
             else set()
         )
         color = self._resolve_style(self.config.get("unique_commit_color", "success"))

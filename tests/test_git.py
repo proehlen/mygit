@@ -68,6 +68,51 @@ def test_unique_commits(repo):
     assert repo.unique_commits("main", "main") == set()
 
 
+def test_upstream_ref_none_when_not_configured(repo):
+    assert repo.upstream_ref("main") is None
+
+
+@pytest.fixture
+def repo_with_remote(tmp_path):
+    """A repo whose main is pushed to a local bare 'origin' (upstream set)."""
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main", ".")
+    git(r, "config", "user.email", "t@t")
+    git(r, "config", "user.name", "t")
+    commit_file(r, "a.txt", "one\n", "init")
+    git(r, "remote", "add", "origin", str(remote))
+    git(r, "push", "-qu", "origin", "main")
+    return GitRepo(r)
+
+
+def test_upstream_ref_returns_configured_upstream(repo_with_remote):
+    assert repo_with_remote.upstream_ref("main") == "origin/main"
+
+
+def test_upstream_ref_may_differ_in_name_from_branch(repo_with_remote):
+    repo = repo_with_remote
+    repo.create_branch("feature")
+    git(repo.path, "branch", "--set-upstream-to=origin/main", "feature")
+    assert repo.upstream_ref("feature") == "origin/main"
+
+
+def test_upstream_ref_none_when_upstream_ref_not_fetched(repo_with_remote):
+    # upstream configured but the remote-tracking ref does not exist locally
+    repo = repo_with_remote
+    repo.create_branch("feature")
+    git(repo.path, "config", "branch.feature.remote", "origin")
+    git(repo.path, "config", "branch.feature.merge", "refs/heads/feature")
+    assert repo.upstream_ref("feature") is None
+
+
+def test_upstream_ref_none_for_non_branch_refs(repo):
+    assert repo.upstream_ref("detached@abc123") is None
+    assert repo.upstream_ref("no-such-branch") is None
+
+
 def test_diff_branch_vs_current(repo):
     repo.create_branch("feature")
     repo.checkout("feature")
