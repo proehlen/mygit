@@ -11,6 +11,7 @@ from .config import (
     FILE_ICON_MODES,
     get_default_branch,
     get_file_icons,
+    get_theme,
     get_title,
     set_default_branch,
     set_diff_colors,
@@ -19,6 +20,7 @@ from .config import (
     set_file_icons,
     set_merge_no_ff,
     set_switch_on_create,
+    set_theme,
     set_title,
 )
 from .git import GitError
@@ -84,6 +86,13 @@ def main(argv: list[str] | None = None) -> int:
         "glyphs, default), 'ascii' (plain letters), or 'off' (no prefix), "
         "in the user config and exit",
     )
+    parser.add_argument(
+        "--set-theme",
+        metavar="NAME",
+        help="set the user-level startup theme (e.g. nord, gruvbox; see "
+        "Ctrl+P -> Theme in the app for available names) in the user config "
+        "and exit; unknown names are ignored with a warning at startup",
+    )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     args = parser.parse_args(argv)
 
@@ -133,6 +142,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.set_file_icons:
         set_file_icons(args.set_file_icons)
         print(f"file_icons set to {get_file_icons()}")
+        return 0
+
+    if args.set_theme:
+        try:
+            set_theme(args.set_theme)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"theme set to {get_theme()}")
         return 0
 
     from .app import MygitApp

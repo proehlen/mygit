@@ -180,3 +180,61 @@ def test_invalid_file_icons_falls_back_to_nerd(tmp_path, monkeypatch):
     monkeypatch.setenv("MYGIT_CONFIG", str(path))
     path.write_text('{"file_icons": "emoji"}')
     assert config.get_file_icons() == "nerd"
+
+
+def test_theme_defaults_to_unset(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    assert config.get_theme() == ""
+
+
+def test_set_theme_persists(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    monkeypatch.setenv("MYGIT_CONFIG", str(path))
+    config.set_theme("nord")
+    assert config.get_theme() == "nord"
+    assert json.loads(path.read_text())["theme"] == "nord"
+
+
+def test_set_theme_rejects_empty(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    with pytest.raises(ValueError):
+        config.set_theme("  ")
+
+
+def test_invalid_theme_type_falls_back_to_unset(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    path.write_text('{"theme": 123}')
+    monkeypatch.setenv("MYGIT_CONFIG", str(path))
+    assert config.load_config()["theme"] == ""
+
+
+def test_project_theme_created_updated_and_preserved(tmp_path):
+    toml = tmp_path / "mygit.toml"
+    # creates the file when missing
+    config.set_project_theme(str(tmp_path), "nord")
+    assert toml.read_text() == 'theme = "nord"\n'
+    # updates the existing theme line, preserving other keys
+    toml.write_text('default_branch = "main"\ntheme = "nord"\n')
+    config.set_project_theme(str(tmp_path), "gruvbox")
+    text = toml.read_text()
+    assert 'default_branch = "main"' in text
+    assert 'theme = "gruvbox"' in text
+    assert 'theme = "nord"' not in text
+    # does not clobber similarly-prefixed keys
+    toml.write_text('theme_colors = "x"\n')
+    config.set_project_theme(str(tmp_path), "nord")
+    text = toml.read_text()
+    assert 'theme_colors = "x"' in text
+    assert 'theme = "nord"' in text
+
+
+def test_project_theme_overrides_user(tmp_path, monkeypatch):
+    monkeypatch.setenv("MYGIT_CONFIG", str(tmp_path / "config.json"))
+    config.set_theme("nord")
+    (tmp_path / "mygit.toml").write_text('theme = "gruvbox"\n')
+    assert config.load_effective_config(str(tmp_path))["theme"] == "gruvbox"
+    # user level applies when the project sets no theme
+    (tmp_path / "mygit.toml").write_text('default_branch = "main"\n')
+    assert config.load_effective_config(str(tmp_path))["theme"] == "nord"
