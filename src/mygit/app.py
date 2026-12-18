@@ -10,13 +10,16 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
+from textual.theme import Theme
 from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
 import os
 import re
 
+from pygments.token import Token
 from rich.ansi import AnsiDecoder
-from rich.syntax import Syntax
+from rich.style import Style
+from rich.syntax import ANSISyntaxTheme, Syntax
 from rich.table import Table
 from rich.text import Text
 
@@ -29,6 +32,18 @@ from .config import (
 from .git import Branch, Commit, FileStatus, GitError, GitRepo
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+# Semantic color tokens accepted in Rich style strings throughout the app,
+# mapped to Textual theme variable names. _resolve_style() turns them into
+# hex colors from the active theme; any other token (bold, dim, a literal
+# Rich color like "green" or "#ff0000") passes through unchanged.
+_THEME_STYLE_TOKENS = {
+    "success": "success",
+    "error": "error",
+    "warning": "warning",
+    "accent": "accent",
+    "primary": "primary",
+}
 
 HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("Global", [
@@ -77,9 +92,9 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
 ]
 
 
-def build_help_table() -> Table:
+def build_help_table(key_style: str = "bold cyan") -> Table:
     table = Table(box=None, pad_edge=False, expand=False, show_header=True, header_style="bold")
-    table.add_column("Key", style="bold cyan", no_wrap=True)
+    table.add_column("Key", style=key_style, no_wrap=True)
     table.add_column("Action")
     for i, (section, rows) in enumerate(HELP_SECTIONS):
         if i > 0:
@@ -199,8 +214,31 @@ class HelpScreen(ModalScreen[None]):
         Binding("enter", "close", show=False),
     ]
 
+    def __init__(self, key_style: str = "bold primary") -> None:
+        super().__init__()
+        # semantic style for the Key column, resolved against the app theme
+        self._key_style = key_style
+
     def compose(self) -> ComposeResult:
-        yield Static(build_help_table(), id="help-box")
+        yield Static(id="help-box")
+
+    def on_mount(self) -> None:
+        self._refresh_table()
+        app = self.app
+        if isinstance(app, MygitApp):
+            app.theme_changed_signal.subscribe(self, self._on_theme_changed)
+
+    def _refresh_table(self) -> None:
+        app = self.app
+        style = (
+            app._resolve_style(self._key_style)
+            if isinstance(app, MygitApp)
+            else self._key_style
+        )
+        self.query_one("#help-box", Static).update(build_help_table(style))
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        self._refresh_table()
 
     def action_close(self) -> None:
         self.dismiss()
@@ -296,8 +334,18 @@ class DiffModalScreen(ModalScreen[None]):
         log = self.query_one("#modal-diff", RichLog)
         if isinstance(app, MygitApp):
             app._render_diff(log, self._text)
+            app.theme_changed_signal.subscribe(self, self._on_theme_changed)
         log.scroll_home(animate=False)
         log.focus()
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        """Re-render with the new theme's colors, keeping the scroll position."""
+        app = self.app
+        if isinstance(app, MygitApp):
+            log = self.query_one("#modal-diff", RichLog)
+            y = log.scroll_offset.y
+            app._render_diff(log, self._text)
+            log.scroll_to(y=y, animate=False)
 
     def action_close(self) -> None:
         self.dismiss()
@@ -442,13 +490,17 @@ class MygitApp(App[None]):
 
     PANEL_NAMES = {"files": "Files", "branches": "Branches", "commits": "Commits", "diff": "Diff"}
     DEFAULT_PANEL_ORDER = ["files", "branches", "commits", "diff"]
+    _LOG_HISTORY_LIMIT = 500
 
     def __init__(self, repo_path: str = "."):
         super().__init__()
         self.repo = GitRepo(repo_path)
         self.config = load_effective_config(self.repo.root)
-        # "git" mode: diffs are rendered with the machine's git color config
+        # "git" mode: git emits ANSI colors; its color.* slots are overridden
+        # with the active theme's colors so the output stays theme-consistent
         self.repo.color = self.config["diff_colors"] == "git"
+        if self.repo.color:
+            self.repo.color_overrides = self._git_color_overrides()
         self.default_remote = self.config["default_remote"]
         self.fetch_interval = int(self.config.get("fetch_interval", 180))
         self.default_branch = self.config["default_branch"]
@@ -473,6 +525,9 @@ class MygitApp(App[None]):
         self._branches_selected_name: str | None = None
         self._busy: str | None = None  # None or "fetching"/"pushing"/"pulling"
         self._fetch_timer: Timer | None = None  # periodic fetch timer, paused while unfocused
+        # (message, semantic style) pairs for the log panel, so a theme switch
+        # can re-resolve their colors; bounded to keep memory flat
+        self._log_history: list[tuple[str, str]] = []
 
     # ------------------------------------------------------------- composition
     def _list_panel(self, panel_id: str) -> Panel:
@@ -543,6 +598,9 @@ class MygitApp(App[None]):
         if self.fetch_interval > 0:
             self._fetch_timer = self.set_interval(self.fetch_interval, self._maybe_fetch)
         self.query_one(f"#{self.panel_order[0]}", Widget).focus()
+        # re-resolve theme-dependent colors when the theme is switched at
+        # runtime (command palette -> Theme); published after the CSS refresh
+        self.theme_changed_signal.subscribe(self, self._on_theme_changed)
         # if the configured default branch resolves nowhere in this repo, ask
         # once at startup; declining quits. Empty repos are exempt (no commits
         # yet, so there is nothing to diff against anyway).
@@ -563,7 +621,7 @@ class MygitApp(App[None]):
         set_project_default_branch(self.repo.root, name)
         self.config = load_effective_config(self.repo.root)
         self.default_branch = self.config["default_branch"]
-        self._log(f"default branch set to '{name}' (written to mygit.toml)", "green")
+        self._log(f"default branch set to '{name}' (written to mygit.toml)", "success")
         self.refresh_all()
 
     def _maybe_fetch(self) -> None:
@@ -619,9 +677,9 @@ class MygitApp(App[None]):
             if event.state == WorkerState.SUCCESS:
                 ok, out = worker.result
                 self._log(f"fetched {self.default_remote}" if ok else f"fetch failed: {out}",
-                          "" if ok else "red")
+                          "" if ok else "error")
             else:
-                self._log(f"fetch {self.default_remote} failed", "red")
+                self._log(f"fetch {self.default_remote} failed", "error")
             self.refresh_all()
         elif worker.name == "pushpull" and self._busy is not None:
             kind, branch, (ok, out) = worker.result
@@ -629,9 +687,9 @@ class MygitApp(App[None]):
             self._set_branches_busy(None)
             if ok:
                 self._log(f"{kind} {branch} {'to' if kind == 'push' else 'from'} "
-                          f"{self.default_remote}: ok", "green")
+                          f"{self.default_remote}: ok", "success")
             else:
-                self._log(f"{kind} {branch} failed — see dialog", "red")
+                self._log(f"{kind} {branch} failed — see dialog", "error")
                 self.push_screen(InfoScreen(f"{kind} {branch} failed", out))
             self.refresh_all()
 
@@ -694,8 +752,60 @@ class MygitApp(App[None]):
         lv = self.query_one(f"#{list_id}", ListView)
         return lv.highlighted_child
 
+    def _resolve_style(self, style: str) -> str:
+        """Resolve semantic color tokens in a Rich style string to hex colors
+        from the active Textual theme (e.g. "bold error" -> "bold #B93C5B").
+
+        Tokens that are not semantic names (bold, dim, literal Rich colors)
+        pass through unchanged, so user-configured color values keep working.
+        """
+        if not style:
+            return style
+        variables = self.get_css_variables()
+        parts = []
+        for token in style.split():
+            key = _THEME_STYLE_TOKENS.get(token)
+            parts.append(str(variables.get(key)) if key and variables.get(key) else token)
+        return " ".join(parts)
+
+    def _theme_hex(self, name: str) -> str:
+        """Hex color of a Textual theme variable (e.g. "success")."""
+        return str(self.get_css_variables().get(name, ""))
+
+    def _diff_theme(self) -> ANSISyntaxTheme:
+        """A diff syntax theme built from the active Textual theme's colors,
+        replacing Rich's hardcoded default (monokai)."""
+        style_map = {
+            Token.Generic.Inserted: Style(color=self._theme_hex("success")),
+            Token.Generic.Deleted: Style(color=self._theme_hex("error")),
+            Token.Generic.Heading: Style(color=self._theme_hex("primary"), bold=True),
+            Token.Generic.Subheading: Style(color=self._theme_hex("accent"), bold=True),
+        }
+        return ANSISyntaxTheme(style_map)
+
+    def _git_color_overrides(self) -> dict[str, str]:
+        """git color.* slots mapped to the active theme's hex colors, passed
+        to git via -c so "git" diff mode emits theme-consistent colors."""
+        return {
+            "color.diff.old": self._theme_hex("error"),
+            "color.diff.new": self._theme_hex("success"),
+            "color.diff.meta": self._theme_hex("primary"),
+            "color.diff.frag": self._theme_hex("accent"),
+            "color.diff.commit": self._theme_hex("accent"),
+        }
+
     def _log(self, message: str, style: str = "") -> None:
-        self.query_one("#log", RichLog).write(Text(message, style=style))
+        self._log_history.append((message, style))
+        if len(self._log_history) > self._LOG_HISTORY_LIMIT:
+            del self._log_history[: len(self._log_history) - self._LOG_HISTORY_LIMIT]
+        self.query_one("#log", RichLog).write(Text(message, style=self._resolve_style(style)))
+
+    def _rerender_log(self) -> None:
+        """Rewrite the log panel with colors resolved from the current theme."""
+        log = self.query_one("#log", RichLog)
+        log.clear()
+        for message, style in self._log_history:
+            log.write(Text(message, style=self._resolve_style(style)))
 
     def _render_diff(self, log: RichLog, text: str) -> None:
         """Write raw diff text into a RichLog (theme Syntax or git ANSI colors)."""
@@ -703,7 +813,8 @@ class MygitApp(App[None]):
         if text.strip():
             lines = text.splitlines()
             if self.repo.color:
-                # git's own ANSI colors; one decoder instance so SGR state
+                # git-emitted ANSI colors (color.* slots overridden to theme
+                # colors); one decoder instance so SGR state
                 # carries across lines (Rich 15: decode() is a generator)
                 decoder = AnsiDecoder()
                 for line in lines:  # no keepends: RichLog adds the newline
@@ -719,7 +830,7 @@ class MygitApp(App[None]):
                     ("\n" + line) if line.startswith("diff --git") else line
                     for line in lines
                 )
-                log.write(Syntax(text, "diff", word_wrap=True))
+                log.write(Syntax(text, "diff", word_wrap=True, theme=self._diff_theme()))
         else:
             log.write(Text("(no changes)", style="dim"))
 
@@ -736,13 +847,41 @@ class MygitApp(App[None]):
         self._last_diff_title = full_title
         panel.border_title = full_title
         diff = self.query_one("#diff", RichLog)
-        self._render_diff(diff, text)
+        self._write_diff(diff, text)
         diff.scroll_home(animate=False)
+
+    def _write_diff(self, diff: RichLog, text: str) -> None:
+        """Render diff text into the panel's RichLog and refresh the
+        file-section bookkeeping. Shared by _show_diff and the theme-change
+        re-render so the two paths can't drift apart."""
+        self._render_diff(diff, text)
         # remember where each file section starts, for the toolbar's prev/next
         self._diff_file_lines = [
             i for i, strip in enumerate(diff.lines) if strip.text.startswith("diff --git")
         ]
         self._update_diff_file_toolbar()
+
+    def _rerender_diff(self) -> None:
+        """Re-render the current diff after a theme switch (its colors were
+        resolved from the previous theme), keeping the scroll position."""
+        if self._last_diff_text is None:
+            return
+        diff = self.query_one("#diff", RichLog)
+        y = diff.scroll_offset.y
+        self._write_diff(diff, self._last_diff_text)
+        diff.scroll_to(y=y, animate=False)
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        """Theme switched at runtime: re-render everything whose colors were
+        resolved from the previous theme (CSS-driven styles update themselves).
+
+        List selections and the diff scroll position are preserved.
+        """
+        self.repo.color_overrides = self._git_color_overrides()
+        self._refresh_files(preserve_selection=True)
+        self._refresh_commits(preserve_selection=True)  # also re-renders the graph if visible
+        self._rerender_diff()
+        self._rerender_log()
 
     def _prompt(self, text: str, default: str, callback) -> None:
         self.push_screen(TextPrompt(text, default), callback)
@@ -784,15 +923,18 @@ class MygitApp(App[None]):
 
         lv.call_after_refresh(enforce)
 
-    def _refresh_files(self) -> None:
+    def _refresh_files(self, *, preserve_selection: bool = False) -> None:
         lv = self.query_one("#files", ListView)
+        prev_row = (
+            getattr(lv.highlighted_child, "row_text", None) if preserve_selection else None
+        )
         lv.remove_children()
         icon_mode = self.config.get("file_icons", "nerd")
         for fs in self.repo.status():
             icon, style = self._file_glyph(fs.xy, icon_mode)
             text = Text()
             if icon:
-                text.append(f"{icon} ", style=style)
+                text.append(f"{icon} ", style=self._resolve_style(style))
             text.append(fs.path)
             item = ListItem(Label(text))
             item.filestatus = fs
@@ -801,26 +943,34 @@ class MygitApp(App[None]):
         if not self.repo.status():
             lv.append(ListItem(Label("(working tree clean)", markup=False)))
         if lv.children:
-            self._select(lv, 0)
+            target = 0
+            if prev_row is not None:
+                for i, item in enumerate(lv.children):
+                    if getattr(item, "row_text", None) == prev_row:
+                        target = i
+                        break
+            self._select(lv, target)
 
     @staticmethod
     def _file_glyph(xy: str, mode: str) -> tuple[str, str]:
         """Map a porcelain XY status to a (icon, style) pair.
 
         ``mode`` is the ``file_icons`` config: "nerd" uses Nerd Font glyphs,
-        "ascii" plain letters, "off" no icon at all.
+        "ascii" plain letters, "off" no icon at all. The style is a semantic
+        color token (success/error/warning/primary, optionally with "bold"),
+        resolved to theme hex colors by the caller via _resolve_style().
         """
         if mode == "off":
             return "", ""
         x, y = xy[0], xy[1]
         if "U" in xy or xy in ("AA", "DD"):
-            style = "bold red"
+            style = "bold error"
             icon = "!" if mode == "ascii" else ("\uf071" if mode == "nerd" else "")
         elif x == "?":
-            style = "blue"
+            style = "primary"
             icon = "?" if mode in ("nerd", "ascii") else ""
         elif x != " ":
-            style = "green"
+            style = "success"
             if mode == "ascii":
                 icon = x
             elif mode == "nerd":
@@ -828,7 +978,7 @@ class MygitApp(App[None]):
             else:
                 icon = ""
         elif y != " ":
-            style = "red" if y == "D" else "yellow"
+            style = "error" if y == "D" else "warning"
             if mode == "ascii":
                 icon = y.lower()
             elif mode == "nerd":
@@ -890,8 +1040,12 @@ class MygitApp(App[None]):
         suffix = f" @ {ref}" if ref != self.repo.current_branch else ""
         self.query_one("#commitspanel", Panel).border_title = f"[{num}] {view}{suffix}"
 
-    def _refresh_commits(self) -> None:
+    def _refresh_commits(self, *, preserve_selection: bool = False) -> None:
         lv = self.query_one("#commits", ListView)
+        prev_sha = None
+        if preserve_selection:
+            commit = getattr(lv.highlighted_child, "commit", None)
+            prev_sha = commit.sha if commit is not None else None
         ref = self._commits_ref()
         commits = self.repo.commits(ref)
         # commits reachable from the shown ref but not from the default branch
@@ -902,7 +1056,7 @@ class MygitApp(App[None]):
             if default_ref and ref not in (self.default_branch, default_ref)
             else set()
         )
-        color = self.config.get("unique_commit_color", "green")
+        color = self._resolve_style(self.config.get("unique_commit_color", "success"))
         lv.remove_children()
         for c in commits:
             if c.sha in unique:
@@ -919,7 +1073,14 @@ class MygitApp(App[None]):
         if not commits:
             lv.append(ListItem(Label("(no commits yet)", markup=False)))
         if lv.children:
-            self._select(lv, 0)
+            target = 0
+            if prev_sha is not None:
+                for i, item in enumerate(lv.children):
+                    c = getattr(item, "commit", None)
+                    if c is not None and c.sha == prev_sha:
+                        target = i
+                        break
+            self._select(lv, target)
         self._update_commits_title()
         if self._commits_view == "graph":
             # keep the visible graph in sync at the same points as the list
@@ -930,7 +1091,7 @@ class MygitApp(App[None]):
         self.exit()
 
     def action_help(self) -> None:
-        self.push_screen(HelpScreen())
+        self.push_screen(HelpScreen("bold primary"))
 
     def action_refresh(self) -> None:
         self._maybe_fetch()  # manual refresh forces a fetch of the default remote
@@ -1124,32 +1285,32 @@ class MygitApp(App[None]):
         try:
             if "U" in fs.xy or fs.xy in ("AA", "DD"):
                 self.repo.stage(fs.path)  # mark conflict resolved
-                self._log(f"marked resolved: {fs.path}", "green")
+                self._log(f"marked resolved: {fs.path}", "success")
             elif x == "?":
                 self.repo.stage(fs.path)
-                self._log(f"staged: {fs.path}", "green")
+                self._log(f"staged: {fs.path}", "success")
             elif x != " ":
                 self.repo.unstage(fs.path)
-                self._log(f"unstaged: {fs.path}", "yellow")
+                self._log(f"unstaged: {fs.path}", "warning")
             elif y in "MD":
                 self.repo.stage(fs.path)
-                self._log(f"staged: {fs.path}", "green")
+                self._log(f"staged: {fs.path}", "success")
         except GitError as exc:
-            self._log(f"error: {exc}", "red")
+            self._log(f"error: {exc}", "error")
         self.refresh_all()
 
     def action_files_stage_all(self) -> None:
         if self._panel() != "files":
             return
         self.repo.stage_all()
-        self._log("staged all changes", "green")
+        self._log("staged all changes", "success")
         self.refresh_all()
 
     def action_files_unstage_all(self) -> None:
         if self._panel() != "files":
             return
         self.repo.unstage_all()
-        self._log("unstaged all changes", "yellow")
+        self._log("unstaged all changes", "warning")
         self.refresh_all()
 
     def action_files_commit(self) -> None:
@@ -1161,9 +1322,9 @@ class MygitApp(App[None]):
                 return
             ok, out = self.repo.commit(message)
             if ok:
-                self._log(f"committed: {message}", "green")
+                self._log(f"committed: {message}", "success")
             else:
-                self._log(f"commit failed: {out}", "red")
+                self._log(f"commit failed: {out}", "error")
             self.refresh_all()
 
         self._prompt("Commit message", "", done)
@@ -1175,9 +1336,9 @@ class MygitApp(App[None]):
             return
         try:
             self.repo.checkout(branch.name)
-            self._log(f"switched to branch {branch.name}", "green")
+            self._log(f"switched to branch {branch.name}", "success")
         except GitError as exc:
-            self._log(f"checkout failed: {exc}", "red")
+            self._log(f"checkout failed: {exc}", "error")
         self.refresh_all()
 
     def action_branch_new(self) -> None:
@@ -1192,12 +1353,12 @@ class MygitApp(App[None]):
             base = base.strip() or "HEAD"
             try:
                 self.repo.create_branch(name, base)
-                self._log(f"created branch {name} at {base}", "green")
+                self._log(f"created branch {name} at {base}", "success")
                 if self.config.get("switch_on_create", True):
                     self.repo.checkout(name)
-                    self._log(f"switched to branch {name}", "green")
+                    self._log(f"switched to branch {name}", "success")
             except GitError as exc:
-                self._log(f"could not create branch: {exc}", "red")
+                self._log(f"could not create branch: {exc}", "error")
             self.refresh_all()
 
         def after_name(name: str | None) -> None:
@@ -1224,18 +1385,18 @@ class MygitApp(App[None]):
             return
         ok, out = self.repo.merge(branch.name, no_ff=self.config.get("merge_no_ff", False))
         if ok:
-            self._log(f"merged {branch.name} into {self.repo.current_branch}", "green")
+            self._log(f"merged {branch.name} into {self.repo.current_branch}", "success")
             for line in out.splitlines():
                 self._log(f"  {line}")
         else:
-            self._log(f"merge of {branch.name} did not complete:", "bold red")
+            self._log(f"merge of {branch.name} did not complete:", "bold error")
             for line in out.splitlines():
-                self._log(f"  {line}", "red")
+                self._log(f"  {line}", "error")
             if self.repo.is_merging():
                 self._log(
                     "conflicts: edit files, stage them in Files (space), commit (c), "
                     "or press A in Branches to abort",
-                    "bold yellow",
+                    "bold warning",
                 )
         self.refresh_all()
 
@@ -1282,7 +1443,7 @@ class MygitApp(App[None]):
             self._log("no merge in progress")
             return
         ok, out = self.repo.merge_abort()
-        self._log("merge aborted" if ok else f"abort failed: {out}", "green" if ok else "red")
+        self._log("merge aborted" if ok else f"abort failed: {out}", "success" if ok else "error")
         self.refresh_all()
 
     def action_branch_set_default(self) -> None:
@@ -1295,9 +1456,9 @@ class MygitApp(App[None]):
         try:
             set_default_branch(branch.name)
             self.default_branch = branch.name
-            self._log(f"default branch is now {branch.name} (saved to user config)", "green")
+            self._log(f"default branch is now {branch.name} (saved to user config)", "success")
         except ValueError as exc:
-            self._log(str(exc), "red")
+            self._log(str(exc), "error")
         self.refresh_all()
 
     # ---- branches: delete ---------------------------------------------------
@@ -1318,7 +1479,7 @@ class MygitApp(App[None]):
         if branch is None:
             return
         if branch.current:
-            self._log(f"cannot delete {branch.name}: it is the current branch", "red")
+            self._log(f"cannot delete {branch.name}: it is the current branch", "error")
             return
         if force:
             def confirmed(ok: bool | None) -> None:
@@ -1338,11 +1499,11 @@ class MygitApp(App[None]):
     def _do_delete(self, branch: Branch, force: bool) -> None:
         ok, out = self.repo.delete_branch(branch.name, force=force)
         if ok:
-            self._log(f"deleted branch {branch.name} ({'-D' if force else '-d'})", "green")
+            self._log(f"deleted branch {branch.name} ({'-D' if force else '-d'})", "success")
         else:
-            self._log(f"could not delete {branch.name}: {out}", "red")
+            self._log(f"could not delete {branch.name}: {out}", "error")
             if not force:
-                self._log("if it has unmerged changes, force delete with D", "yellow")
+                self._log("if it has unmerged changes, force delete with D", "warning")
         self.refresh_all()
 
     # ---- diffs ------------------------------------------------------------
@@ -1374,7 +1535,7 @@ class MygitApp(App[None]):
         ref = self._default_ref()
         if ref is None:
             self._log(
-                f"default branch '{self.default_branch}' does not resolve in this repo", "red"
+                f"default branch '{self.default_branch}' does not resolve in this repo", "error"
             )
             return
         text = self.repo.diff_current_vs_default(ref)

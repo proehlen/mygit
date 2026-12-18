@@ -160,3 +160,18 @@ def test_status_staging(repo):
     repo.unstage("a.txt")
     st = {f.path: f.xy for f in repo.status()}
     assert st["a.txt"] == " M"
+
+
+def test_color_overrides_injected_via_dash_c(repo):
+    repo.create_branch("feature")
+    repo.checkout("feature")
+    commit_file(repo, "f.txt", "feat\n", "feature work")
+    repo.checkout("main")
+    colored = GitRepo(repo.path, color=True)
+    colored.color_overrides = {"color.diff.new": "#4EBF71", "color.diff.old": "#B93C5B"}
+    raw = colored.diff_branch_vs_default("feature", "main")
+    # hex colors are emitted by git as ANSI truecolor sequences
+    assert "38;2;78;191;113" in raw  # #4EBF71
+    # without overrides, git's own default colors are used instead
+    plain = GitRepo(repo.path, color=True)
+    assert "38;2;78;191;113" not in plain.diff_branch_vs_default("feature", "main")

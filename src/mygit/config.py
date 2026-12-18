@@ -13,8 +13,11 @@ Known keys:
 - ``first_panel`` (str, default ``"files"``) — which of the three diff-selection
   panels (``files``, ``branches``, ``commits``) is focused on startup and bound
   to the ``1`` key; the other two follow in their default order, ``diff`` last
-- ``diff_colors`` (str, default ``"theme"``) — ``"theme"`` colors diffs via the
-  Textual/Rich syntax theme, ``"git"`` uses the machine's git color config.
+- ``diff_colors`` (str, default ``"theme"``) — how diffs are colored. Both
+  modes follow the active Textual theme; they differ in pipeline:
+  ``"theme"`` highlights the diff text with a syntax theme built from the
+  theme's colors, ``"git"`` lets git emit the ANSI colors itself (its
+  ``color.*`` slots overridden with the theme's colors via ``-c``).
   User-level only: ``mygit.toml`` may NOT set this, since colors are a
   per-machine preference.
 - ``merge_no_ff`` (bool, default ``false``) — always create a merge commit
@@ -36,9 +39,11 @@ Known keys:
   file with its git status: ``"nerd"`` uses Nerd Font glyphs (requires a Nerd
   Font in the terminal), ``"ascii"`` uses plain letters, ``"off"`` shows no
   prefix. User-level only.
-- ``unique_commit_color`` (str, default ``"green"``) — the Rich color used in
-  the Commits panel for commits that are not in the default branch (the
-  ``default..ref`` range). Any Rich color name or hex value. User-level only.
+- ``unique_commit_color`` (str, default ``"success"``) — the color used in the
+  Commits panel for commits that are not in the default branch (the
+  ``default..ref`` range). A semantic token (``success``, ``error``,
+  ``warning``, ``accent``, ``primary``) resolved against the active Textual
+  theme, or any Rich color name or hex value. User-level only.
 """
 
 from __future__ import annotations
@@ -73,7 +78,7 @@ DEFAULTS = {
     "fetch_interval": 180,
     "title": "mygit",
     "file_icons": "nerd",
-    "unique_commit_color": "green",
+    "unique_commit_color": "success",
 }
 
 
@@ -115,7 +120,7 @@ def load_config() -> dict:
     if not isinstance(cfg.get("title"), str) or not cfg["title"].strip():
         cfg["title"] = "mygit"
     if not isinstance(cfg.get("unique_commit_color"), str) or not cfg["unique_commit_color"].strip():
-        cfg["unique_commit_color"] = "green"
+        cfg["unique_commit_color"] = "success"
     for bool_key in ("merge_no_ff", "switch_on_create"):
         if bool_key in cfg:
             cfg[bool_key] = _as_bool(cfg[bool_key])

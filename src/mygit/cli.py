@@ -39,8 +39,9 @@ def main(argv: list[str] | None = None) -> int:
         "--set-diff-colors",
         choices=DIFF_COLOR_MODES,
         metavar="MODE",
-        help="set user-level diff colors: 'theme' (Textual/Rich theme) or "
-        "'git' (this machine's git color config) and exit",
+        help="set user-level diff colors: 'theme' (syntax highlighting built "
+        "from the Textual theme) or 'git' (git emits the ANSI colors, with its "
+        "color.* slots overridden to the theme's colors) and exit",
     )
     parser.add_argument(
         "--set-merge-no-ff",

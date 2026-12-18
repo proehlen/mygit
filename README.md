@@ -81,19 +81,33 @@ uv run mygit --set-default-branch main
 
 ## Diff colors
 
-By default diffs are colored by the Textual/Rich syntax theme. To use your
-machine's git color config instead (honoring `color.diff.*`, `color.ui`, etc.),
-opt in at the **user level** (deliberately not settable per project, since
-colors are a per-machine preference):
+Diffs are colored with the active Textual theme's colors, so they match the
+rest of the UI. Two rendering pipelines are available, selectable at the
+**user level** (deliberately not settable per project, since colors are a
+per-machine preference):
 
 ```sh
 uv run mygit --set-diff-colors git      # or: theme
 ```
 
-This writes `"diff_colors": "git"` to `~/.config/mygit/config.json`. In `git`
-mode, git is run with `-c color.ui=always` and its ANSI output is rendered
-directly in the Diff panel. Panel borders and the rest of the UI theme are
-unaffected either way.
+This writes `"diff_colors": "git"` to `~/.config/mygit/config.json`:
+
+- `theme` (default): the diff text is highlighted with a syntax theme built
+  from the Textual theme's colors (additions in `$success`, deletions in
+  `$error`, file/hunk headers in `$primary`/`$accent`).
+- `git`: git itself emits the ANSI colors (`-c color.ui=always`), with its
+  `color.diff.*` slots overridden to the same theme colors via `-c`.
+
+Other UI colors (log messages, file-status icons, the unique-commit highlight)
+also use semantic tokens resolved against the Textual theme; the
+`unique_commit_color` setting accepts a semantic token (`success`, `error`,
+`warning`, `accent`, `primary`) or any Rich color name/hex value.
+
+Switching the theme at runtime (command palette, Ctrl+P → Theme) re-renders
+everything whose colors were resolved from the old theme — diffs, file icons,
+commit highlights, the log panel, and any open modal diff or help screen —
+while preserving list selections and scroll positions. The choice is not
+persisted across sessions.
 
 ## Window title
 
