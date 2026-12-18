@@ -1633,3 +1633,143 @@ def test_theme_switch_rerenders_modal_diff_and_help(repo_path, config_env):
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())
+
+
+def test_startup_applies_configured_theme(repo_path, config_env):
+    import json
+
+    config_env.write_text(json.dumps({"theme": "nord"}))
+    app = MygitApp(str(repo_path))
+    assert app.theme == "nord"
+    assert app._startup_theme == "nord"
+
+    async def main():
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.theme == "nord"
+
+    run(main())
+
+
+def test_startup_unknown_theme_falls_back_with_warning(repo_path, config_env):
+    import json
+    from textual.widgets import RichLog
+
+    config_env.write_text(json.dumps({"theme": "no-such-theme"}))
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.theme != "no-such-theme"
+            assert app.theme == app._startup_theme
+            log_text = "\n".join(s.text for s in app.query_one("#log", RichLog).lines)
+            assert "unknown theme 'no-such-theme'" in log_text
+
+    run(main())
+
+
+def test_quit_without_theme_change_exits_directly(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("q")
+            assert app._exit  # no prompt: exit happened immediately
+
+    run(main())
+
+
+def test_quit_no_prompt_when_theme_returned_to_startup(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.theme = "nord"
+            await pilot.pause()
+            app.theme = app._startup_theme
+            await pilot.pause()
+            await pilot.press("q")
+            assert app._exit  # net-zero change: no prompt
+
+    run(main())
+
+
+def test_quit_prompt_save_theme_to_user(repo_path, config_env):
+    import json
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "SaveThemeScreen"
+            await pilot.press("u")
+            await pilot.pause()
+        # app has exited; the user config now carries the theme
+        assert json.loads(config_env.read_text())["theme"] == "nord"
+
+    run(main())
+
+
+def test_quit_prompt_save_theme_to_project(repo_path, config_env):
+    import json
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "SaveThemeScreen"
+            await pilot.press("p")
+            await pilot.pause()
+        toml = repo_path / "mygit.toml"
+        assert toml.exists()
+        assert 'theme = "nord"' in toml.read_text()
+        # user config untouched
+        assert not config_env.exists() or "theme" not in json.loads(config_env.read_text())
+
+    run(main())
+
+
+def test_quit_prompt_dont_save(repo_path, config_env):
+    import json
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.press("q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "SaveThemeScreen"
+            await pilot.press("n")
+            await pilot.pause()
+        assert not (repo_path / "mygit.toml").exists()
+        assert not config_env.exists() or "theme" not in json.loads(config_env.read_text())
+
+    run(main())
+
+
+def test_ctrl_q_also_prompts_and_escape_dont_save(repo_path, config_env):
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.theme = "nord"
+            await pilot.pause()
+            await pilot.press("ctrl+q")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "SaveThemeScreen"
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app._exit
+
+    run(main())
