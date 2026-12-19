@@ -41,6 +41,7 @@ Run the tests with `uv run pytest`.
 | --- | --- | --- |
 | `1` `2` `3` `4` | global | focus Files / Branches / Commits / Diff (shown in panel titles) |
 | `j` / `k` / arrows | lists | move selection down / up (in Diff: scroll) |
+| `PgUp` / `PgDn`, `Ctrl+B` / `Ctrl+F` | any panel | page up / down in the focused panel (lists, Diff, Graph, fullscreen diff) |
 | `tab` | global | cycle panels |
 | `r` | global | refresh |
 | `?` | global | help |
@@ -63,7 +64,7 @@ Run the tests with `uv run pytest`.
 | `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
 | — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch, plus `(vs <upstream>)` when highlighting compares against the upstream; HEAD before any branch selection) |
 | arrows / `j` `k` / `enter` | Commits | move the selected commit (Diff panel follows with the commit's diff) |
-| `j` / `k` / arrows | Diff | scroll |
+| `j` / `k` / arrows | Diff | scroll (PgUp/PgDn/Ctrl+B/Ctrl+F page) |
 
 ## Default branch
 
