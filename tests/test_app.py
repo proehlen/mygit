@@ -1831,3 +1831,205 @@ def test_quit_prompt_user_save_removes_project_override(repo_path, config_env):
         assert 'default_branch = "main"' in text
 
     run(main())
+
+
+def test_vim_page_keys_page_the_focused_diff_panel(repo_path, config_env):
+    # long uncommitted change so the diff overflows the panel
+    (repo_path / "a.txt").write_text("line\n" * 200)
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            diff = app.query_one("#diff")
+            height = diff.scrollable_content_region.height
+            assert diff.max_scroll_y > 2 * height  # enough content to page through
+
+            # keys do nothing to the diff while a list panel is focused
+            await pilot.press("1")
+            await pilot.pause()
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 0
+
+            await pilot.press("4")  # focus the Diff panel
+            await pilot.pause()
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == height
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 2 * height
+            await pilot.press("ctrl+b")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == height
+            await pilot.press("ctrl+b")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == 0
+
+            # PgDn/PgUp page the same panel by the same amount
+            await pilot.press("pagedown")
+            await pilot.wait_for_animation()
+            assert int(diff.scroll_offset.y) == height
+            await pilot.press("pageup")
+            await pilot.wait_for_animation()
+            assert int(diff.scroll_offset.y) == 0
+
+            # paging clamps at the bottom instead of overshooting
+            diff.scroll_to(y=diff.max_scroll_y, animate=False)
+            await pilot.pause()
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == int(diff.max_scroll_y)
+
+    run(main())
+
+
+def test_vim_page_keys_page_the_focused_list_only(repo_path, config_env):
+    # many commits, each with a long diff, so both the Commits list and the
+    # diff panel overflow their panels
+    for i in range(40):
+        commit_file(repo_path, "a.txt", f"line {i}\n" * 100, f"commit {i}")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("3")  # focus Commits; diff follows the selected commit
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+            diff = app.query_one("#diff")
+            assert diff.max_scroll_y > 0
+
+            # page the diff down first, then move focus to the list
+            await pilot.press("4")
+            await pilot.pause()
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            diff_y = int(diff.scroll_offset.y)
+            assert diff_y > 0
+
+            await pilot.press("3")  # back to the Commits list (no view toggle)
+            await pilot.pause()
+            assert app.focused.id == "commits"
+            assert int(diff.scroll_offset.y) == diff_y  # same content: scroll kept
+
+            height = commits.scrollable_content_region.height
+            assert commits.max_scroll_y > height
+            highlighted = commits.highlighted_child
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(commits.scroll_offset.y) == height
+            assert commits.highlighted_child is highlighted  # paging scrolls, like PgDn
+            assert int(diff.scroll_offset.y) == diff_y  # only the active panel pages
+
+            await pilot.press("ctrl+b")
+            await pilot.pause()
+            assert int(commits.scroll_offset.y) == 0
+            assert int(diff.scroll_offset.y) == diff_y
+
+    run(main())
+
+
+def test_vim_page_keys_page_the_graph_view(repo_path, config_env):
+    for i in range(40):
+        commit_file(repo_path, "a.txt", f"line {i}\n", f"commit {i}")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("3")
+            await pilot.press("3")  # toggle to the Graph view
+            await pilot.pause()
+            graph = app.query_one("#graph")
+            assert app.focused.id == "graph"
+            height = graph.scrollable_content_region.height
+            assert graph.max_scroll_y > height
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(graph.scroll_offset.y) == height
+            await pilot.press("ctrl+b")
+            await pilot.pause()
+            assert int(graph.scroll_offset.y) == 0
+
+    run(main())
+
+
+def test_vim_page_keys_page_the_fullscreen_diff_modal(repo_path, config_env):
+    git(repo_path, "checkout", "-q", "feature")  # current != default, so g has content
+    commit_file(repo_path, "big.txt", "line\n" * 200, "big change")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("g")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "DiffModalScreen"
+            modal = app.screen.query_one("#modal-diff")
+            height = modal.scrollable_content_region.height
+            assert modal.max_scroll_y > 2 * height
+            diff = app.query_one("#diff")
+            diff_y = int(diff.scroll_offset.y)
+
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(modal.scroll_offset.y) == height
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(modal.scroll_offset.y) == 2 * height
+            await pilot.press("ctrl+b")
+            await pilot.pause()
+            assert int(modal.scroll_offset.y) == height
+            # the Diff panel behind the modal is untouched
+            assert int(diff.scroll_offset.y) == diff_y
+
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_vim_page_keys_ignore_non_scrollable_focus(repo_path, config_env):
+    (repo_path / "a.txt").write_text("line\n" * 200)  # long diff in the panel
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            diff = app.query_one("#diff")
+            await pilot.press("4")
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) > 0
+
+            # help modal: nothing scrollable is focused, so the diff must not page
+            await pilot.press("?")
+            await pilot.pause()
+            y = int(diff.scroll_offset.y)
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert int(diff.scroll_offset.y) == y
+            await pilot.press("escape")
+            await pilot.pause()
+
+            # commit prompt: the Input keeps ctrl+f for itself; the diff behind
+            # the modal must not page either
+            await pilot.press("1")
+            await pilot.press("a")  # stage all
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "TextPrompt"
+            y = int(diff.scroll_offset.y)
+            await pilot.press("ctrl+f")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "TextPrompt"  # still open
+            assert int(diff.scroll_offset.y) == y
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
