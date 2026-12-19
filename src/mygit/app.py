@@ -7,7 +7,7 @@ from textual.timer import Timer
 from textual.worker import Worker, WorkerState
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, ScrollableContainer, Vertical
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.theme import Theme
@@ -53,6 +53,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("Global", [
         ("1..4", "focus panels in order (numbers in panel titles; the first three panels can be reordered per project with first_panel in mygit.toml)"),
         ("j / k", "move down / up in lists (arrow keys work too); scroll in Diff/Graph"),
+        ("pgup/pgdn, ctrl+b/ctrl+f", "page up / down in the focused panel (lists, Diff, Graph, fullscreen diff)"),
         ("tab", "cycle panels"),
         ("r", "refresh"),
         ("?", "this help"),
@@ -398,8 +399,12 @@ class DiffModalScreen(ModalScreen[None]):
     """Near-fullscreen, scroll-only view for ad-hoc diffs (g, d in Commits).
 
     The Diff panel stays locked to the last selection-panel selection; these
-    one-off diffs open here instead. Scroll with arrows or j/k; q/esc/enter
-    closes.
+    one-off diffs open here instead. Scroll with arrows, j/k or
+    pgup/pgdn/ctrl+b/ctrl+f; q/esc/enter closes.
+
+    The vim page keys are bound here (not just at app level) because Textual
+    truncates the binding chain at the last modal screen, so app-level
+    bindings never fire while this screen is open.
     """
 
     BINDINGS = [
@@ -408,6 +413,8 @@ class DiffModalScreen(ModalScreen[None]):
         Binding("enter", "close", show=False),
         Binding("j", "scroll_down", show=False),
         Binding("k", "scroll_up", show=False),
+        Binding("ctrl+f", "scroll_page_down", show=False),
+        Binding("ctrl+b", "scroll_page_up", show=False),
     ]
 
     def __init__(self, title: str, text: str):
@@ -446,6 +453,12 @@ class DiffModalScreen(ModalScreen[None]):
 
     def action_scroll_up(self) -> None:
         self.query_one("#modal-diff", RichLog).scroll_up(animate=False)
+
+    def action_scroll_page_down(self) -> None:
+        self.query_one("#modal-diff", RichLog).scroll_page_down(animate=False)
+
+    def action_scroll_page_up(self) -> None:
+        self.query_one("#modal-diff", RichLog).scroll_page_up(animate=False)
 
 
 class DefaultBranchScreen(ModalScreen[str | None]):
@@ -575,6 +588,9 @@ class MygitApp(App[None]):
         # vim-style navigation: j/k move in lists, scroll in the diff panel
         Binding("j", "move_down", show=False),
         Binding("k", "move_up", show=False),
+        # vim-style paging: ctrl+f / ctrl+b mirror PgDn / PgUp on the focused panel
+        Binding("ctrl+f", "page_active_down", show=False),
+        Binding("ctrl+b", "page_active_up", show=False),
         # jump between files in a multi-file diff (Diff panel focused)
         Binding("{", "diff_file_prev_key", "Prev file", show=False),
         Binding("}", "diff_file_next_key", "Next file", show=False),
@@ -1323,6 +1339,28 @@ class MygitApp(App[None]):
             self._move_highlight(panel, -1)
         elif panel in ("diff", "graph"):
             self.query_one(f"#{panel}", RichLog).scroll_up(animate=False)
+
+    def action_page_active_down(self) -> None:
+        self._page_active(down=True)
+
+    def action_page_active_up(self) -> None:
+        self._page_active(down=False)
+
+    def _page_active(self, down: bool) -> None:
+        """Page the focused panel, mirroring what PgDn/PgUp do there.
+
+        PgDn/PgUp are handled by the focused widget itself (Textual's
+        ScrollableContainer bindings), so these vim keys forward the same
+        one-page scroll to whatever panel is active — and only to that
+        panel. Instant (animate=False), like the j/k scrolling above.
+        """
+        focused = self.focused
+        if not isinstance(focused, ScrollableContainer) or not focused.allow_vertical_scroll:
+            return
+        if down:
+            focused.scroll_page_down(animate=False)
+        else:
+            focused.scroll_page_up(animate=False)
 
     # ---- diff file toolbar -------------------------------------------------
     def _current_diff_file_index(self) -> int:
