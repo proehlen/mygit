@@ -181,9 +181,66 @@ class Panel(Vertical):
         self.border_title = title
 
 
+_DIFF_HEADER_RE = re.compile(r'^diff --git ("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)$')
+
+# git C-style path quoting escapes (quote.c): simple escapes plus octal bytes
+_GIT_PATH_ESCAPES = {
+    "a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92,
+}
+
+
+def _unquote_git_path(path: str) -> str:
+    """Decode a git C-style quoted path (core.quotePath) back to text."""
+    if len(path) < 2 or not (path.startswith('"') and path.endswith('"')):
+        return path
+    body = path[1:-1]
+    out = bytearray()
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            nxt = body[i + 1]
+            if nxt in _GIT_PATH_ESCAPES:
+                out.append(_GIT_PATH_ESCAPES[nxt])
+                i += 2
+                continue
+            if nxt in "01234567":
+                j = i + 1
+                while j < min(i + 4, len(body)) and body[j] in "01234567":
+                    j += 1
+                out.append(int(body[i + 1 : j], 8) & 0xFF)
+                i = j
+                continue
+        out.extend(c.encode("utf-8"))
+        i += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def _diff_header_path(text: str) -> str:
+    """Extract the file path from a "diff --git a/x b/y" header line (the b/ side)."""
+    match = _DIFF_HEADER_RE.match(text)
+    if match:
+        path = _unquote_git_path(match.group(2))
+        return path[2:] if path.startswith("b/") else path
+    # git only C-quotes paths with special characters; spaces stay unquoted.
+    # For the common same-path case the header is exactly "a/<path> b/<path>",
+    # so the path sits in the middle; otherwise (rename) take the b/ side.
+    prefix = "diff --git a/"
+    if text.startswith(prefix):
+        rest = text[len(prefix):]
+        if len(rest) >= 3 and (len(rest) - 3) % 2 == 0:
+            half = (len(rest) - 3) // 2
+            if rest[half : half + 3] == " b/" and rest[:half] == rest[half + 3 :]:
+                return rest[:half]
+        index = rest.rfind(" b/")
+        if index != -1:
+            return rest[index + 3 :]
+    return text
+
+
 class DiffLog(RichLog):
     """RichLog for the diff panel; reports scrolls so the app can update the
-    "Files: x of y" indicator in the toolbar above the panel."""
+    file indicator in the toolbar below the panel."""
 
     def watch_scroll_y(self, old_value: float, new_value: float) -> None:
         super().watch_scroll_y(old_value, new_value)
@@ -514,7 +571,8 @@ class MygitApp(App[None]):
     .panel:focus-within { border: round $accent; }
     #diffpanel { height: 3fr; }
     #logpanel { height: 1fr; }
-    #diff-toolbar { height: 1; padding: 0 1; display: none; align: right middle; }
+    #diff-toolbar { height: 1; padding: 0 1; display: none; align: left middle; }
+    #difffile-name { width: 1fr; height: 1; overflow: hidden; text-overflow: ellipsis; }
     #difffile-label { width: auto; }
     .linkbutton { width: auto; padding: 0 1; color: $text-accent; text-style: underline; }
     .linkbutton:hover { color: $accent; text-style: bold underline; }
@@ -641,6 +699,7 @@ class MygitApp(App[None]):
         self._active_selection_panel = order[0]
         self._commits_view = "list"  # or "graph"
         self._diff_file_lines: list[int] = []  # RichLog line index of each "diff --git" header
+        self._diff_file_names: list[str] = []  # file path of each section, parallel to the above
         # last rendered diff, so update_diff() can tell whether the content
         # actually changed (only then is the scroll position reset)
         self._last_diff_text: str | None = None
@@ -682,6 +741,7 @@ class MygitApp(App[None]):
             with Vertical(id="right"):
                 yield Panel("Diff", DiffLog(id="diff", wrap=True, auto_scroll=False), "diffpanel")
                 yield Horizontal(
+                    ToolbarLabel("", id="difffile-name"),
                     ToolbarLabel("", id="difffile-label"),
                     LinkButton("prev", "action_diff_file_prev", id="difffile-prev"),
                     LinkButton("next", "action_diff_file_next", id="difffile-next"),
@@ -991,6 +1051,14 @@ class MygitApp(App[None]):
         self._diff_file_lines = [
             i for i, strip in enumerate(diff.lines) if strip.text.startswith("diff --git")
         ]
+        # file names come from the raw diff text: a long header wraps across
+        # several rendered strips, so the strip text alone is truncated
+        names = [
+            _diff_header_path(line)
+            for line in text.splitlines()
+            if line.startswith("diff --git")
+        ]
+        self._diff_file_names = names[: len(self._diff_file_lines)]
         self._update_diff_file_toolbar()
 
     def _rerender_diff(self) -> None:
@@ -1384,16 +1452,29 @@ class MygitApp(App[None]):
         return index
 
     def _update_diff_file_toolbar(self) -> None:
-        """Show "Files: x of y" above the diff when it contains more than one file."""
+        """Sync the diff toolbar with the current diff and scroll position.
+
+        Visible whenever the diff has at least one file section (hidden for
+        blank or "no changes" diffs, where it would be empty): the current
+        file name sits on the left, "Files: x of y" and the prev/next links
+        on the right. The links are hidden when there is only one file.
+        """
         try:
             toolbar = self.query_one("#diff-toolbar", Horizontal)
         except NoMatches:
             return  # not mounted yet (early scroll events)
         total = len(self._diff_file_lines)
-        toolbar.display = total > 1
-        if total > 1:
-            current = self._current_diff_file_index()
-            self.query_one("#difffile-label", Static).update(f"Files: {current + 1} of {total}")
+        toolbar.display = total > 0
+        current = self._current_diff_file_index() if total else 0
+        name = ""
+        if total and current < len(self._diff_file_names):
+            name = self._diff_file_names[current]
+        self.query_one("#difffile-name", Static).update(name)
+        label = f"Files: {current + 1} of {total}" if total else ""
+        self.query_one("#difffile-label", Static).update(label)
+        show_links = total > 1
+        self.query_one("#difffile-prev", LinkButton).display = show_links
+        self.query_one("#difffile-next", LinkButton).display = show_links
 
     def _skip_diff_file(self, delta: int) -> None:
         lines = self._diff_file_lines
@@ -1473,6 +1554,7 @@ class MygitApp(App[None]):
         diff.clear()
         diff.scroll_home(animate=False)
         self._diff_file_lines = []
+        self._diff_file_names = []
         self._update_diff_file_toolbar()
 
     # ---- files panel ------------------------------------------------------
