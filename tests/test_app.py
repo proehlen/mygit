@@ -192,13 +192,11 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            # clean tree: startup diff is blank -> toolbar visible but empty, links hidden
-            assert app.query_one("#diff-toolbar").display is True
+            # clean tree: startup diff is blank -> toolbar hidden
+            assert app.query_one("#diff-toolbar").display is False
             assert len(app._diff_file_lines) == 0
             assert app.query_one("#difffile-label", Static).content == ""
             assert app.query_one("#difffile-name", Static).content == ""
-            assert app.query_one("#difffile-prev").display is False
-            assert app.query_one("#difffile-next").display is False
 
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> main...feature diff, two files
@@ -361,6 +359,48 @@ def test_diff_file_toolbar_single_file(repo_path, config_env):
             await pilot.pause()
             assert int(app.query_one("#diff").scroll_offset.y) == 0
             assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
+
+    run(main())
+
+
+def test_diff_file_toolbar_hidden_for_merge_commit(repo_path, config_env):
+    # a clean merge commit: "git show" prints no "diff --git" sections, so
+    # the diff panel has no file sections and the toolbar must stay hidden
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "g.txt", "g\n", "more work")
+    git(repo_path, "checkout", "-q", "main")
+    commit_file(repo_path, "h.txt", "h\n", "main work")
+    git(repo_path, "merge", "--no-ff", "-m", "merge feature", "feature")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("3")  # focus commits
+            await pilot.pause()
+            commits = app.query_one("#commits", ListView)
+            merge_index = next(
+                i for i, item in enumerate(commits.children) if "merge feature" in item.row_text
+            )
+            commits.index = merge_index
+            await pilot.pause()
+            await pilot.press("enter")  # show the merge commit's diff
+            await pilot.pause()
+            assert app.query_one("#diffpanel").border_title.startswith("[4] Diff: commit")
+            assert len(app._diff_file_lines) == 0
+            assert app.query_one("#diff-toolbar").display is False
+
+            # a regular commit right after still shows the toolbar
+            commits.index = merge_index + 1  # "main work" (touches h.txt)
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert len(app._diff_file_lines) == 1
+            assert app.query_one("#diff-toolbar").display is True
+            assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
+            assert app.query_one("#difffile-name", Static).content == "h.txt"
+            assert app.query_one("#difffile-prev").display is False
+            assert app.query_one("#difffile-next").display is False
 
     run(main())
 

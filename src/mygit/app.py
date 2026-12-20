@@ -571,7 +571,7 @@ class MygitApp(App[None]):
     .panel:focus-within { border: round $accent; }
     #diffpanel { height: 3fr; }
     #logpanel { height: 1fr; }
-    #diff-toolbar { height: 1; padding: 0 1; align: left middle; }
+    #diff-toolbar { height: 1; padding: 0 1; display: none; align: left middle; }
     #difffile-name { width: 1fr; height: 1; overflow: hidden; text-overflow: ellipsis; }
     #difffile-label { width: auto; }
     .linkbutton { width: auto; padding: 0 1; color: $text-accent; text-style: underline; }
@@ -1454,17 +1454,17 @@ class MygitApp(App[None]):
     def _update_diff_file_toolbar(self) -> None:
         """Sync the diff toolbar with the current diff and scroll position.
 
-        The toolbar is always visible: the current file name sits on the left,
-        "Files: x of y" and the prev/next links on the right. The links are
-        hidden when there is at most one file; with no file sections (blank or
-        "no changes" diff) the texts stay empty.
+        Visible whenever the diff has at least one file section (hidden for
+        blank or "no changes" diffs, where it would be empty): the current
+        file name sits on the left, "Files: x of y" and the prev/next links
+        on the right. The links are hidden when there is only one file.
         """
         try:
             toolbar = self.query_one("#diff-toolbar", Horizontal)
         except NoMatches:
             return  # not mounted yet (early scroll events)
-        toolbar.display = True
         total = len(self._diff_file_lines)
+        toolbar.display = total > 0
         current = self._current_diff_file_index() if total else 0
         name = ""
         if total and current < len(self._diff_file_names):
