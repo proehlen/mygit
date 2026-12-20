@@ -192,9 +192,13 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.pause()
-            # clean tree: startup diff is blank -> toolbar hidden
-            assert app.query_one("#diff-toolbar").display is False
+            # clean tree: startup diff is blank -> toolbar visible but empty, links hidden
+            assert app.query_one("#diff-toolbar").display is True
             assert len(app._diff_file_lines) == 0
+            assert app.query_one("#difffile-label", Static).content == ""
+            assert app.query_one("#difffile-name", Static).content == ""
+            assert app.query_one("#difffile-prev").display is False
+            assert app.query_one("#difffile-next").display is False
 
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> main...feature diff, two files
@@ -203,6 +207,10 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
             assert len(app._diff_file_lines) == 2
             label = app.query_one("#difffile-label", Static)
             assert label.content == "Files: 1 of 2"
+            name = app.query_one("#difffile-name", Static)
+            assert name.content == "f.txt"
+            assert app.query_one("#difffile-prev").display is True
+            assert app.query_one("#difffile-next").display is True
 
             # toolbar sits under the diff panel in the right column
             right = app.query_one("#right")
@@ -214,6 +222,7 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
             diff = app.query_one("#diff")
             assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
             assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
+            assert name.content == "g.txt"
             # clicking a link focuses the diff panel
             assert app.focused is diff
 
@@ -221,11 +230,13 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
             await pilot.pause()
             assert int(diff.scroll_offset.y) == app._diff_file_lines[0]
             assert app.query_one("#difffile-label", Static).content == "Files: 1 of 2"
+            assert name.content == "f.txt"
 
             # scrolling the diff by hand also updates the indicator
             diff.scroll_to(y=app._diff_file_lines[1], animate=False)
             await pilot.pause()
             assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
+            assert name.content == "g.txt"
 
     run(main())
 
@@ -248,15 +259,19 @@ def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
             await pilot.pause()
             assert len(app._diff_file_lines) == 4  # f.txt + big1 + big2 + tiny
             label = app.query_one("#difffile-label", Static)
+            name = app.query_one("#difffile-name", Static)
             assert label.content == "Files: 1 of 4"
+            assert name.content == "big1.txt"  # git lists files alphabetically
 
             await pilot.click("#difffile-next")
             await pilot.pause()
             assert label.content == "Files: 2 of 4"
+            assert name.content == "big2.txt"
 
             await pilot.click("#difffile-next")
             await pilot.pause()
             assert label.content == "Files: 3 of 4"
+            assert name.content == "f.txt"
 
             # the last header is below max scroll: the jump clamps at the
             # bottom, but the indicator must still reach the last file
@@ -266,17 +281,20 @@ def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
             await pilot.pause()
             assert int(diff.scroll_offset.y) == int(diff.max_scroll_y)  # clamped at bottom
             assert label.content == "Files: 4 of 4"
+            assert name.content == "tiny.txt"
 
             # prev from the clamped position still lands on the previous header
             await pilot.click("#difffile-prev")
             await pilot.pause()
             assert int(diff.scroll_offset.y) == app._diff_file_lines[2]
             assert label.content == "Files: 3 of 4"
+            assert name.content == "f.txt"
 
             # toolbar text must not be selectable (clicks must stay clicks)
             assert app.query_one("#difffile-next").allow_select is False
             assert app.query_one("#difffile-prev").allow_select is False
             assert app.query_one("#difffile-label").allow_select is False
+            assert app.query_one("#difffile-name").allow_select is False
 
     run(main())
 
@@ -295,7 +313,9 @@ def test_diff_file_toolbar_keyboard_shortcuts(repo_path, config_env):
             await pilot.pause()
             diff = app.query_one("#diff")
             label = app.query_one("#difffile-label", Static)
+            name = app.query_one("#difffile-name", Static)
             assert label.content == "Files: 1 of 2"
+            assert name.content == "f.txt"
 
             # keys only act while the Diff panel is focused
             await pilot.press("}")
@@ -307,13 +327,68 @@ def test_diff_file_toolbar_keyboard_shortcuts(repo_path, config_env):
             await pilot.pause()
             assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
             assert label.content == "Files: 2 of 2"
+            assert name.content == "g.txt"
 
             await pilot.press("{")
             await pilot.pause()
             assert int(diff.scroll_offset.y) == app._diff_file_lines[0]
             assert label.content == "Files: 1 of 2"
+            assert name.content == "f.txt"
 
     run(main())
+
+
+def test_diff_file_toolbar_single_file(repo_path, config_env):
+    # in the base fixture main...feature touches only f.txt
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.press("k")  # highlight "feature" -> single-file diff
+            await pilot.pause()
+            assert len(app._diff_file_lines) == 1
+            # toolbar stays visible with the label and file name, no prev/next links
+            assert app.query_one("#diff-toolbar").display is True
+            assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
+            assert app.query_one("#difffile-name", Static).content == "f.txt"
+            assert app.query_one("#difffile-prev").display is False
+            assert app.query_one("#difffile-next").display is False
+
+            # paging keys are no-ops with a single file
+            await pilot.press("4")  # focus diff panel
+            await pilot.press("}")
+            await pilot.pause()
+            assert int(app.query_one("#diff").scroll_offset.y) == 0
+            assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
+
+    run(main())
+
+
+def test_diff_header_path_parsing():
+    from mygit.app import _diff_header_path
+
+    assert _diff_header_path("diff --git a/f.txt b/f.txt") == "f.txt"
+    assert _diff_header_path("diff --git a/old.txt b/new.txt") == "new.txt"
+    assert _diff_header_path("diff --git a/dir/f.txt b/dir/f.txt") == "dir/f.txt"
+    # unquoted paths with spaces (git does not quote spaces): same path on
+    # both sides is split in the middle, renames take the b/ side
+    assert _diff_header_path(
+        "diff --git a/some long name.txt b/some long name.txt"
+    ) == "some long name.txt"
+    assert _diff_header_path("diff --git a/old name.txt b/new name.txt") == "new name.txt"
+    # a path that itself contains " b/"
+    assert _diff_header_path("diff --git a/x b/y b/x b/y") == "x b/y"
+    # quoted paths with spaces
+    assert _diff_header_path('diff --git "a/foo bar.txt" "b/foo bar.txt"') == "foo bar.txt"
+    # core.quotePath octal escapes for UTF-8 bytes
+    assert _diff_header_path('diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"') == "café.txt"
+    # escaped quotes and backslashes
+    assert _diff_header_path('diff --git "a/a\\"b" "b/a\\"b"') == 'a"b'
+    assert _diff_header_path('diff --git "a/a\\\\b" "b/a\\\\b"') == "a\\b"
+    # not a file header at all: passes through unchanged
+    assert _diff_header_path("diff --git") == "diff --git"
+    assert _diff_header_path("diff --cc combined.diff") == "diff --cc combined.diff"
 
 
 def test_commits_follow_selected_branch(repo_path, config_env):
