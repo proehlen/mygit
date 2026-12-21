@@ -71,6 +71,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("enter / double-click", "switch to selected branch (a single click only selects it)"),
         ("n", "create new branch (start point prefilled with the selected branch; switches to it unless switch_on_create=false)"),
         ("m", "merge selected branch into the current branch (--no-ff if merge_no_ff is set)"),
+        ("M", "merge selected branch into the default branch (switches to default first, then offers to delete the merged branch)"),
         ("d", "delete selected branch (git branch -d; fails if unmerged)"),
         ("D", "force delete selected branch (git branch -D; asks y/N first)"),
         ("arrows/j/k", "move the selected branch (Diff panel follows: selected vs default branch)"),
@@ -636,6 +637,7 @@ class MygitApp(App[None]):
         # Branches panel
         Binding("n", "branch_new", "New branch", show=False),
         Binding("m", "branch_merge", "Merge", show=False),
+        Binding("M", "branch_merge_into_default", "Merge into default", show=False),
         Binding("d", "press_d", "Del/Diff", show=False),
         Binding("D", "press_D", "Force delete", show=False),
         Binding("g", "diff_default", "Diff default", show=False),
@@ -1683,6 +1685,74 @@ class MygitApp(App[None]):
                     "bold warning",
                 )
         self.refresh_all()
+
+    def action_branch_merge_into_default(self) -> None:
+        """M in Branches: switch to the default branch, merge the selected branch
+        into it, then offer to delete the now-merged branch."""
+        if self._panel() != "branches":
+            return
+        item = self._selected("branches")
+        branch: Branch | None = getattr(item, "branch", None)
+        if branch is None:
+            return
+        if branch.name == self.default_branch:
+            self._log(f"{branch.name} is already the default branch", "warning")
+            return
+
+        source_branch = branch.name
+        default = self.default_branch
+
+        # resolve the default branch to a local branch name (it may only exist
+        # as a remote-tracking ref, which we cannot check out and merge into)
+        if not self.repo.branch_exists(default):
+            self._log(
+                f"default branch '{default}' does not exist locally; cannot merge into it",
+                "error",
+            )
+            return
+
+        def after_merge(ok: bool, out: str) -> None:
+            if not ok:
+                self._log(f"merge of {source_branch} into {default} did not complete:", "bold error")
+                for line in out.splitlines():
+                    self._log(f"  {line}", "error")
+                if self.repo.is_merging():
+                    self._log(
+                        "conflicts: edit files, stage them in Files (space), commit (c), "
+                        "or press A in Branches to abort",
+                        "bold warning",
+                    )
+                self.refresh_all()
+                return
+
+            self._log(f"merged {source_branch} into {default}", "success")
+            for line in out.splitlines():
+                self._log(f"  {line}")
+
+            def after_confirm(delete: bool | None) -> None:
+                if delete:
+                    ok_del, out_del = self.repo.delete_branch(source_branch, force=False)
+                    if ok_del:
+                        self._log(f"deleted branch {source_branch}", "success")
+                    else:
+                        self._log(f"could not delete {source_branch}: {out_del}", "error")
+                self.refresh_all()
+
+            self.push_screen(
+                ConfirmScreen(f"Delete branch '{source_branch}'? [y/N]"),
+                after_confirm,
+            )
+
+        try:
+            self.repo.checkout(default)
+            self._log(f"switched to branch {default}", "success")
+        except GitError as exc:
+            self._log(f"checkout of {default} failed: {exc}", "error")
+            self.refresh_all()
+            return
+
+        ok, out = self.repo.merge(source_branch, no_ff=self.config.get("merge_no_ff", False))
+        after_merge(ok, out)
 
     # ---- push / pull (act on the ACTIVE branch) ------------------------------
     def action_branch_push(self) -> None:
