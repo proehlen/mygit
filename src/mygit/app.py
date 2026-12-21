@@ -380,12 +380,15 @@ class ConfirmScreen(ModalScreen[bool]):
         Binding("escape", "no", show=False),
     ]
 
-    def __init__(self, prompt: str):
+    def __init__(self, prompt: str, title: str | None = None):
         super().__init__()
         self._prompt = prompt
+        self._title = title
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-box"):
+            if self._title is not None:
+                yield Label(self._title, id="confirm-title", markup=False)
             yield Label(
                 f"{self._prompt}\n\n[y]es   [n]o / [esc] cancel",
                 id="confirm-label",
@@ -614,6 +617,7 @@ class MygitApp(App[None]):
         border: round $accent; background: $surface;
     }
     #confirm-label { width: 100%; height: auto; }
+    #confirm-title { width: 100%; height: auto; text-style: bold; padding-bottom: 1; }
     """
 
     BINDINGS = [
@@ -1740,9 +1744,9 @@ class MygitApp(App[None]):
 
             self.push_screen(
                 ConfirmScreen(
-                    f"Merged '{source_branch}' into '{default}'.\n"
                     f"Branch '{source_branch}' is fully merged and can be safely deleted.\n\n"
-                    f"Delete branch '{source_branch}'? [y/N]"
+                    f"Delete branch '{source_branch}'? [y/N]",
+                    title=f"Merged '{source_branch}' into '{default}'.",
                 ),
                 after_confirm,
             )

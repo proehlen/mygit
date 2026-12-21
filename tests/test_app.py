@@ -185,8 +185,9 @@ def test_merge_into_default_branch_via_key(repo_path, config_env):
             # a confirm dialog should be showing to delete the merged branch
             assert app.screen.__class__.__name__ == "ConfirmScreen"
             # the dialog should confirm the merge succeeded before asking about deletion
+            title = str(app.screen.query_one("#confirm-title", Label).render())
+            assert "Merged 'feature' into 'main'" in title
             label = str(app.screen.query_one("#confirm-label", Label).render())
-            assert "Merged 'feature' into 'main'" in label
             assert "fully merged and can be safely deleted" in label
             assert "Delete branch 'feature'?" in label
             await pilot.press("y")  # yes, delete it
