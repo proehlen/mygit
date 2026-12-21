@@ -1739,7 +1739,11 @@ class MygitApp(App[None]):
                 self.refresh_all()
 
             self.push_screen(
-                ConfirmScreen(f"Delete branch '{source_branch}'? [y/N]"),
+                ConfirmScreen(
+                    f"Merged '{source_branch}' into '{default}'.\n"
+                    f"Branch '{source_branch}' is fully merged and can be safely deleted.\n\n"
+                    f"Delete branch '{source_branch}'? [y/N]"
+                ),
                 after_confirm,
             )
 
