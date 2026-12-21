@@ -164,6 +164,108 @@ def test_merge_branch_via_key(repo_path, config_env):
     run(main())
 
 
+def test_merge_into_default_branch_via_key(repo_path, config_env):
+    """M on a non-default branch: switches to default, merges, offers delete."""
+    git(repo_path, "checkout", "-q", "feature")  # start on feature
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            # feature is current and highlighted; select it explicitly
+            branches = app.query_one("#branches", ListView)
+            assert branches.highlighted_child.branch.name == "feature"
+            await pilot.press("M")  # merge feature into default (main)
+            await pilot.pause()
+            # should have switched to main and merged
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+            assert os.path.exists(repo_path / "f.txt")  # fast-forwarded
+            # a confirm dialog should be showing to delete the merged branch
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            await pilot.press("y")  # yes, delete it
+            await pilot.pause()
+            assert "feature" not in git(repo_path, "branch", "--list").stdout
+
+    run(main())
+
+
+def test_merge_into_default_decline_delete(repo_path, config_env):
+    """M merges into default but 'n' keeps the source branch."""
+    git(repo_path, "checkout", "-q", "feature")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            await pilot.press("M")
+            await pilot.pause()
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            await pilot.press("n")  # no, keep the branch
+            await pilot.pause()
+            assert "feature" in git(repo_path, "branch", "--list").stdout
+
+    run(main())
+
+
+def test_merge_into_default_on_default_branch_is_noop(repo_path, config_env):
+    """M on the default branch itself does nothing."""
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            branches = app.query_one("#branches", ListView)
+            # main (default) is highlighted initially
+            assert branches.highlighted_child.branch.name == "main"
+            await pilot.press("M")
+            await pilot.pause()
+            # no dialog, still on main, feature untouched
+            assert app.screen.__class__.__name__ == "Screen"
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+            assert "feature" in git(repo_path, "branch", "--list").stdout
+
+    run(main())
+
+
+def test_merge_into_default_with_conflict(repo_path, config_env):
+    """M with a conflicting merge: stays on default, shows conflict, no delete prompt."""
+    git(repo_path, "checkout", "-q", "feature")
+    commit_file(repo_path, "a.txt", "feature\n", "feature change")
+    git(repo_path, "checkout", "-q", "main")
+    commit_file(repo_path, "a.txt", "main\n", "main change")
+    git(repo_path, "checkout", "-q", "feature")  # start on feature
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("2")
+            await pilot.pause()
+            await pilot.press("M")
+            await pilot.pause()
+            # switched to main, merge conflicted
+            assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
+            mh = subprocess.run(
+                ["git", "-C", str(repo_path), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
+                capture_output=True,
+            )
+            assert mh.returncode == 0  # merge in progress
+            # no delete confirmation on conflict
+            assert app.screen.__class__.__name__ == "Screen"
+            # cleanup: abort the merge
+            await pilot.press("A")
+            await pilot.pause()
+
+    run(main())
+
+
 def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))

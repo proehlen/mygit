@@ -53,6 +53,7 @@ Run the tests with `uv run pytest`.
 | `enter` / double-click | Branches | switch to branch (a single click only selects it, like the arrow keys) |
 | `n` | Branches | create branch (start point prefilled with selected branch; switches to it unless `switch_on_create=false`) |
 | `m` | Branches | merge selected branch into current branch |
+| `M` | Branches | merge selected branch into the default branch (switches to default first, then offers to delete the merged branch) |
 | arrows / `j` `k` / `enter` | Branches | move the selected branch (Diff panel follows: selected vs default branch, blank if default) |
 | `d` | Branches | delete selected branch (`git branch -d`; fails if unmerged) |
 | `D` | Branches | force delete selected branch (`git branch -D`, asks `y/N` first) |
