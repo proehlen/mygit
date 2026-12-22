@@ -120,6 +120,12 @@ class GitRepo:
     def unstage_all(self) -> None:
         self._run("reset", "-q")
 
+    def has_staged_changes(self) -> bool:
+        proc = self._run("diff", "--cached", "--quiet", check=False)
+        if proc.returncode not in (0, 1):
+            raise GitError(proc.stderr.strip() or proc.stdout.strip() or "git error")
+        return proc.returncode == 1
+
     def commit(self, message: str) -> tuple[bool, str]:
         proc = self._run("commit", "-m", message, check=False)
         return proc.returncode == 0, (proc.stdout + proc.stderr).strip()

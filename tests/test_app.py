@@ -3,7 +3,7 @@ import os
 import subprocess
 
 import pytest
-from textual.widgets import Label, ListView, Static
+from textual.widgets import Button, Label, ListView, Static
 
 from mygit.app import MygitApp
 from mygit.config import get_default_branch, set_title
@@ -921,6 +921,99 @@ def test_commit_flow(repo_path, config_env):
             await pilot.pause()
             log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
             assert log == "my change"
+
+    run(main())
+
+
+def test_commit_without_staged_changes_can_stage_all(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")
+    (repo_path / "new.txt").write_text("new\n")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("1")
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            label = str(app.screen.query_one("#confirm-label", Label).render())
+            assert "stage all" in label.lower()
+
+            await pilot.press("y")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "TextPrompt"
+            staged = git(repo_path, "diff", "--cached", "--name-only").stdout.splitlines()
+            assert set(staged) == {"a.txt", "new.txt"}
+
+            await pilot.press(*"stage everything")
+            await pilot.press("enter")
+            await pilot.pause()
+            log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
+            assert log == "stage everything"
+            assert git(repo_path, "status", "--porcelain").stdout == ""
+
+    run(main())
+
+
+def test_commit_without_staged_changes_decline_cancels(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")
+    original_head = git(repo_path, "rev-parse", "HEAD").stdout.strip()
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("1")
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+
+            await pilot.press("n")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
+            assert git(repo_path, "diff", "--cached", "--name-only").stdout == ""
+            assert git(repo_path, "status", "--porcelain").stdout == " M a.txt\n"
+
+    run(main())
+
+
+def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
+    original_head = git(repo_path, "rev-parse", "HEAD").stdout.strip()
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+
+            def unexpected_git_action(*args, **kwargs):
+                raise AssertionError("a clean tree must not be staged or committed")
+
+            app.repo.stage_all = unexpected_git_action
+            app.repo.commit = unexpected_git_action
+            await pilot.press("1")
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "MessageScreen"
+            label = str(app.screen.query_one("#message-label", Label).render())
+            assert label == "Nothing staged, working tree clean"
+            assert app.screen.query_one("#message-label", Label).styles.text_align == "center"
+            buttons = list(app.screen.query(Button))
+            assert len(buttons) == 1
+            assert str(buttons[0].label).strip() == "OK"
+            assert buttons[0].variant == "default"
+            box_region = app.screen.query_one("#message-box").content_region
+            button_region = buttons[0].region
+            left_gap = button_region.x - box_region.x
+            right_gap = box_region.right - button_region.right
+            assert abs(left_gap - right_gap) <= 1
+
+            await pilot.click("#message-ok")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
+            assert git(repo_path, "status", "--porcelain").stdout == ""
 
     run(main())
 

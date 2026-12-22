@@ -7,12 +7,12 @@ from textual.timer import Timer
 from textual.worker import Worker, WorkerState
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, ScrollableContainer, Vertical
+from textual.containers import Center, Horizontal, ScrollableContainer, Vertical
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.theme import Theme
 from textual.widget import Widget
-from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
+from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, RichLog, Static
 import os
 import re
 
@@ -64,7 +64,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("arrows/j/k", "move the selected file (Diff panel follows: file vs HEAD)"),
         ("space", "stage / unstage selected file (stages conflicts as resolved)"),
         ("a / u", "stage all / unstage all"),
-        ("c", "commit staged changes (prompts for message)"),
+        ("c", "commit (offers to stage all if dirty; reports a clean working tree)"),
         ("enter", "diff file against HEAD"),
     ]),
     ("[2] Branches panel", [
@@ -378,6 +378,31 @@ class InfoScreen(ModalScreen[None]):
         self.dismiss()
 
 
+class MessageScreen(ModalScreen[None]):
+    """Message dialog with a single OK button."""
+
+    BINDINGS = [Binding("escape", "close", show=False)]
+
+    def __init__(self, message: str):
+        super().__init__()
+        self._message = message
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="message-box"):
+            yield Label(self._message, id="message-label", markup=False)
+            with Center(id="message-button"):
+                yield Button("OK", id="message-ok")
+
+    def on_mount(self) -> None:
+        self.query_one("#message-ok", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss()
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+
 class ConfirmScreen(ModalScreen[bool]):
     """Yes/No confirmation modal; y/enter confirm, n/escape cancel."""
 
@@ -591,12 +616,19 @@ class MygitApp(App[None]):
     ListView, RichLog { height: 1fr; background: transparent; }
     #commits-view { height: 1fr; }
     #graph { display: none; }
-    TextPrompt, ConfirmScreen, HelpScreen, InfoScreen, SaveThemeScreen { align: center middle; }
+    TextPrompt, ConfirmScreen, HelpScreen, InfoScreen, MessageScreen, SaveThemeScreen { align: center middle; }
     #info-box {
         width: 90; max-width: 96%; height: auto; max-height: 80%;
         padding: 1 2; border: round $accent; background: $surface;
     }
     #info-text { height: auto; max-height: 24; }
+    #message-box {
+        width: 60; max-width: 96%; height: auto; padding: 1 2;
+        border: round $accent; background: $surface;
+    }
+    #message-label { width: 100%; height: auto; text-align: center; }
+    #message-button { margin-top: 1; }
+    #message-ok { width: auto; }
     #prompt-box {
         width: 62; height: auto; padding: 1 2;
         border: round $accent; background: $surface;
@@ -1633,7 +1665,39 @@ class MygitApp(App[None]):
                 self._log(f"commit failed: {out}", "error")
             self.refresh_all()
 
-        self._prompt("Commit message", "", done)
+        def prompt() -> None:
+            self._prompt("Commit message", "", done)
+
+        def stage_all_and_prompt(confirmed: bool) -> None:
+            if not confirmed:
+                return
+            try:
+                self.repo.stage_all()
+            except GitError as exc:
+                self._log(f"stage all failed: {exc}", "error")
+                return
+            self._log("staged all changes", "success")
+            self.refresh_all()
+            prompt()
+
+        try:
+            has_staged_changes = self.repo.has_staged_changes()
+            working_tree_clean = not has_staged_changes and not self.repo.status()
+        except GitError as exc:
+            self._log(f"could not check repository status: {exc}", "error")
+            return
+        if has_staged_changes:
+            prompt()
+        elif working_tree_clean:
+            self.push_screen(MessageScreen("Nothing staged, working tree clean"))
+        else:
+            self.push_screen(
+                ConfirmScreen(
+                    "Nothing is staged. Stage all changes and commit?",
+                    title="Commit",
+                ),
+                stage_all_and_prompt,
+            )
 
     # ---- branches panel ---------------------------------------------------
     def _checkout(self, branch: Branch) -> None:
