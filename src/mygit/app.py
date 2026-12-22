@@ -240,8 +240,16 @@ def _diff_header_path(text: str) -> str:
 
 
 class DiffLog(RichLog):
-    """RichLog for the diff panel; reports scrolls so the app can update the
-    file indicator in the toolbar below the panel."""
+    """RichLog for the diff panel; reports scrolls and deferred renders so the
+    app can update the file indicator in the toolbar below the panel."""
+
+    def on_resize(self, event: events.Resize) -> None:
+        super().on_resize(event)
+        # RichLog defers writes until its size is first known. Now that those
+        # writes have been rendered, their file headers can be indexed.
+        app = self.app
+        if isinstance(app, MygitApp) and app._last_diff_text is not None:
+            app._update_diff_file_sections(self, app._last_diff_text)
 
     def watch_scroll_y(self, old_value: float, new_value: float) -> None:
         super().watch_scroll_y(old_value, new_value)
@@ -1053,6 +1061,14 @@ class MygitApp(App[None]):
         file-section bookkeeping. Shared by _show_diff and the theme-change
         re-render so the two paths can't drift apart."""
         self._render_diff(diff, text)
+        self._update_diff_file_sections(diff, text)
+
+    def _update_diff_file_sections(self, diff: RichLog, text: str) -> None:
+        """Index file headers in the rendered lines for the diff toolbar.
+
+        DiffLog calls this again after its first resize, when RichLog has
+        flushed writes that were deferred during startup.
+        """
         # remember where each file section starts, for the toolbar's prev/next
         self._diff_file_lines = [
             i for i, strip in enumerate(diff.lines) if strip.text.startswith("diff --git")
