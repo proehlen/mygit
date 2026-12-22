@@ -390,7 +390,7 @@ class MessageScreen(ModalScreen[None]):
     def compose(self) -> ComposeResult:
         with Vertical(id="message-box"):
             yield Label(self._message, id="message-label", markup=False)
-            yield Button("OK", id="message-ok", variant="primary")
+            yield Button("OK", id="message-ok")
 
     def on_mount(self) -> None:
         self.query_one("#message-ok", Button).focus()
@@ -623,10 +623,10 @@ class MygitApp(App[None]):
     #info-text { height: auto; max-height: 24; }
     #message-box {
         width: 60; max-width: 96%; height: auto; padding: 1 2;
-        border: round $accent; background: $surface;
+        border: round $accent; background: $surface; align-horizontal: center;
     }
-    #message-label { width: 100%; height: auto; }
-    #message-ok { margin-top: 1; }
+    #message-label { width: 100%; height: auto; text-align: center; }
+    #message-ok { width: auto; margin-top: 1; }
     #prompt-box {
         width: 62; height: auto; padding: 1 2;
         border: round $accent; background: $surface;

@@ -998,9 +998,12 @@ def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
             assert app.screen.__class__.__name__ == "MessageScreen"
             label = str(app.screen.query_one("#message-label", Label).render())
             assert label == "Nothing staged, working tree clean"
+            assert app.screen.query_one("#message-label", Label).styles.text_align == "center"
+            assert app.screen.query_one("#message-box").styles.align_horizontal == "center"
             buttons = list(app.screen.query(Button))
             assert len(buttons) == 1
             assert str(buttons[0].label).strip() == "OK"
+            assert buttons[0].variant == "default"
 
             await pilot.click("#message-ok")
             await pilot.pause()
