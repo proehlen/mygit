@@ -1221,6 +1221,10 @@ def test_branches_first_startup_shows_branch_vs_default_diff(repo_path, config_e
             assert title == "[4] Diff: main...feature", title
             diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in diff_text  # feature's change vs main
+            assert app.query_one("#diff-toolbar").display is True
+            assert len(app._diff_file_lines) == 1
+            assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
+            assert app.query_one("#difffile-name", Static).content == "f.txt"
             # focusing the commits panel switches back to the latest commit diff
             await pilot.press("3")
             await pilot.pause()
