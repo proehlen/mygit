@@ -999,11 +999,15 @@ def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
             label = str(app.screen.query_one("#message-label", Label).render())
             assert label == "Nothing staged, working tree clean"
             assert app.screen.query_one("#message-label", Label).styles.text_align == "center"
-            assert app.screen.query_one("#message-box").styles.align_horizontal == "center"
             buttons = list(app.screen.query(Button))
             assert len(buttons) == 1
             assert str(buttons[0].label).strip() == "OK"
             assert buttons[0].variant == "default"
+            box_region = app.screen.query_one("#message-box").content_region
+            button_region = buttons[0].region
+            left_gap = button_region.x - box_region.x
+            right_gap = box_region.right - button_region.right
+            assert abs(left_gap - right_gap) <= 1
 
             await pilot.click("#message-ok")
             await pilot.pause()
