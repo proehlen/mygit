@@ -252,6 +252,67 @@ def test_push_dialog_closes_immediately_and_indicates(remote_env, monkeypatch):
     run(main())
 
 
+def test_second_push_while_push_running_is_ignored(remote_env, monkeypatch):
+    import threading
+
+    from mygit.git import GitRepo
+
+    repo, remote = remote_env
+    commit_file(repo, "l.txt", "local\n", "local commit")
+    orig = GitRepo.push
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def slow_push(self, remote_name, branch):
+        nonlocal calls
+        calls += 1
+        started.set()
+        assert release.wait(timeout=5), "timed out waiting to finish the push"
+        return orig(self, remote_name, branch)
+
+    monkeypatch.setattr(GitRepo, "push", slow_push)
+
+    async def main():
+        app = MygitApp(str(repo))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            for _ in range(100):
+                if app._busy is None:
+                    break
+                await pilot.pause(0.05)
+            assert app._busy is None
+
+            await pilot.press("2")
+            await pilot.press("P")
+            for _ in range(100):
+                if started.is_set():
+                    break
+                await pilot.pause(0.02)
+            assert started.is_set()
+            assert app._busy == "pushing"
+
+            try:
+                await pilot.press("P")
+                await pilot.pause(0.1)
+                assert calls == 1
+                assert app._busy == "pushing"
+                assert app.screen.__class__.__name__ == "Screen"
+            finally:
+                release.set()
+
+            for _ in range(100):
+                if app._busy is None:
+                    break
+                await pilot.pause(0.05)
+            assert app._busy is None
+            assert calls == 1
+            pushed = git(remote, "log", "-1", "--pretty=%s", "main").stdout.strip()
+            assert pushed == "local commit"
+
+    run(main())
+
+
 def test_fetch_only_on_start_refresh_and_interval(remote_env, monkeypatch):
     from mygit.config import set_fetch_interval
     from mygit.git import GitRepo

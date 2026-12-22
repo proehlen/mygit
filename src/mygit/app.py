@@ -1790,6 +1790,10 @@ class MygitApp(App[None]):
         self._push_pull("pull")
 
     def _push_pull(self, kind: str) -> None:
+        # The worker is exclusive: starting another push/pull would cancel the
+        # in-flight operation, whose cancelled worker has no result to unpack.
+        if self._busy in ("pushing", "pulling"):
+            return
         current = self.repo.current_branch
         selected = getattr(self._selected("branches"), "branch", None)
 
