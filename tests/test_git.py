@@ -1,3 +1,4 @@
+import os
 import subprocess
 
 import pytest
@@ -205,6 +206,34 @@ def test_status_staging(repo):
     repo.unstage("a.txt")
     st = {f.path: f.xy for f in repo.status()}
     assert st["a.txt"] == " M"
+
+
+def test_has_staged_changes(repo):
+    assert not repo.has_staged_changes()
+
+    with open(os.path.join(repo.path, "a.txt"), "w") as fh:
+        fh.write("changed\n")
+    with open(os.path.join(repo.path, "new.txt"), "w") as fh:
+        fh.write("new\n")
+    assert not repo.has_staged_changes()  # unstaged and untracked don't count
+
+    repo.stage("a.txt")
+    assert repo.has_staged_changes()
+    repo.unstage_all()
+    assert not repo.has_staged_changes()
+
+
+def test_has_staged_changes_before_first_commit(tmp_path):
+    path = tmp_path / "unborn"
+    path.mkdir()
+    git(path, "init", "-q", "-b", "main", ".")
+    repo = GitRepo(path)
+    assert not repo.has_staged_changes()
+
+    (path / "new.txt").write_text("new\n")
+    assert not repo.has_staged_changes()
+    repo.stage_all()
+    assert repo.has_staged_changes()
 
 
 def test_color_overrides_injected_via_dash_c(repo):

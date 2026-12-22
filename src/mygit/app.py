@@ -64,7 +64,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("arrows/j/k", "move the selected file (Diff panel follows: file vs HEAD)"),
         ("space", "stage / unstage selected file (stages conflicts as resolved)"),
         ("a / u", "stage all / unstage all"),
-        ("c", "commit staged changes (prompts for message)"),
+        ("c", "commit (offers to stage all when nothing is staged; prompts for message)"),
         ("enter", "diff file against HEAD"),
     ]),
     ("[2] Branches panel", [
@@ -1633,7 +1633,36 @@ class MygitApp(App[None]):
                 self._log(f"commit failed: {out}", "error")
             self.refresh_all()
 
-        self._prompt("Commit message", "", done)
+        def prompt() -> None:
+            self._prompt("Commit message", "", done)
+
+        def stage_all_and_prompt(confirmed: bool) -> None:
+            if not confirmed:
+                return
+            try:
+                self.repo.stage_all()
+            except GitError as exc:
+                self._log(f"stage all failed: {exc}", "error")
+                return
+            self._log("staged all changes", "success")
+            self.refresh_all()
+            prompt()
+
+        try:
+            has_staged_changes = self.repo.has_staged_changes()
+        except GitError as exc:
+            self._log(f"could not check staged changes: {exc}", "error")
+            return
+        if has_staged_changes:
+            prompt()
+        else:
+            self.push_screen(
+                ConfirmScreen(
+                    "Nothing is staged. Stage all changes and commit?",
+                    title="Commit",
+                ),
+                stage_all_and_prompt,
+            )
 
     # ---- branches panel ---------------------------------------------------
     def _checkout(self, branch: Branch) -> None:

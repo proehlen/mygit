@@ -925,6 +925,60 @@ def test_commit_flow(repo_path, config_env):
     run(main())
 
 
+def test_commit_without_staged_changes_can_stage_all(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")
+    (repo_path / "new.txt").write_text("new\n")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("1")
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+            label = str(app.screen.query_one("#confirm-label", Label).render())
+            assert "stage all" in label.lower()
+
+            await pilot.press("y")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "TextPrompt"
+            staged = git(repo_path, "diff", "--cached", "--name-only").stdout.splitlines()
+            assert set(staged) == {"a.txt", "new.txt"}
+
+            await pilot.press(*"stage everything")
+            await pilot.press("enter")
+            await pilot.pause()
+            log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
+            assert log == "stage everything"
+            assert git(repo_path, "status", "--porcelain").stdout == ""
+
+    run(main())
+
+
+def test_commit_without_staged_changes_decline_cancels(repo_path, config_env):
+    (repo_path / "a.txt").write_text("changed\n")
+    original_head = git(repo_path, "rev-parse", "HEAD").stdout.strip()
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("1")
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+
+            await pilot.press("n")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
+            assert git(repo_path, "diff", "--cached", "--name-only").stdout == ""
+            assert git(repo_path, "status", "--porcelain").stdout == " M a.txt\n"
+
+    run(main())
+
+
 def test_commit_prompt_shows_keys_and_footer(repo_path, config_env):
     from textual.widgets import Footer
 

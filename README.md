@@ -48,7 +48,7 @@ Run the tests with `uv run pytest`.
 | `q` | global | quit |
 | `space` | Files | stage / unstage file (stages conflicts as resolved) |
 | `a` / `u` | Files | stage all / unstage all |
-| `c` | Files | commit staged changes |
+| `c` | Files | commit; if nothing is staged, offer to stage all before prompting for a message |
 | `enter` | Files | diff file vs HEAD |
 | `enter` / double-click | Branches | switch to branch (a single click only selects it, like the arrow keys) |
 | `n` | Branches | create branch (start point prefilled with selected branch; switches to it unless `switch_on_create=false`) |
