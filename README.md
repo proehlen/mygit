@@ -67,6 +67,33 @@ Run the tests with `uv run pytest`.
 | arrows / `j` `k` / `enter` | Commits | move the selected commit (Diff panel follows with the commit's diff) |
 | `j` / `k` / arrows | Diff | scroll (PgUp/PgDn/Ctrl+B/Ctrl+F page) |
 
+## Branch status (read-only CLI)
+
+`mygit --branch-status [path]` prints a compact git branch status for the
+repository at `path` (default: current directory) and exits without launching
+the TUI. It is strictly read-only — no fetch, pull, push, or any network
+access — and resolves the repository even when invoked from a subdirectory.
+When `path` is not inside a git repository, it prints nothing and exits 0.
+
+The first line is a compact summary suitable for inline display; remaining
+lines are detail:
+
+- **Upstream configured:** `<branch> ↑N` where N is the count of unpushed
+  commits (omitted when 0), followed by `Unpushed vs <upstream> (N):` and one
+  `<short-sha> <subject>` line per commit (capped at 20, with a
+  `… and M more` note when truncated). When up to date: just `<branch>` and
+  `Up to date with <upstream>.`
+- **No upstream:** falls back to the default branch — `<branch> +N vs
+  <default_branch>` with `Ahead of <default_branch> by N commits (no upstream
+  configured):` and the same commit list. When the default branch ref does
+  not resolve anywhere, just `<branch>` is printed.
+- **Detached HEAD:** `detached@<short>` with a note about the detached state.
+
+```sh
+uv run mygit --branch-status           # status of the current directory's repo
+uv run mygit --branch-status /path/to/repo
+```
+
 ## Default branch
 
 Like GitHub's default branch, mygit keeps a **user-level** default branch,
