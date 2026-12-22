@@ -49,7 +49,7 @@ def test_app_loads_and_lists_branches(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             branches = app.query_one("#branches")
             labels = [item.row_text for item in branches.children]
             assert any("main" in l and "[default]" in l for l in labels)
@@ -65,11 +65,11 @@ def test_switch_branch_via_enter(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")  # focus branches (current branch "main" highlighted)
             await pilot.press("up")  # highlight "feature"
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
 
     run(main())
@@ -79,7 +79,7 @@ def test_branch_click_selects_double_click_switches(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")  # focus branches
             branches = app.query_one("#branches", ListView)
             feature = next(
@@ -87,12 +87,12 @@ def test_branch_click_selects_double_click_switches(repo_path, config_env):
             )
             # single click: only the highlight moves, the branch does not switch
             await pilot.click(feature)
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
             assert branches.highlighted_child is feature
             # double-click: switches to the branch
             await pilot.click(feature, times=2)
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
 
     run(main())
@@ -102,19 +102,19 @@ def test_create_branch_via_prompt(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("n")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press(*"topic")
             await pilot.press("enter")  # submit name
-            await pilot.pause()
+            await pilot.pause(0.001)
             # start point is prefilled with the selected branch ("main", the current one)
             from textual.widgets import Input
 
             assert app.screen.query_one("#prompt-input", Input).value == "main"
             await pilot.press("enter")  # accept prefilled base
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "topic" in git(repo_path, "branch", "--list").stdout
             # created from the selected branch and switched to (default)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "topic"
@@ -134,15 +134,15 @@ def test_create_branch_no_switch_when_disabled(repo_path, tmp_path, monkeypatch)
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("n")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press(*"topic")
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "topic" in git(repo_path, "branch", "--list").stdout
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
 
@@ -153,11 +153,11 @@ def test_merge_branch_via_key(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("up")  # highlight "feature"
             await pilot.press("m")  # merge "feature" into main
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert os.path.exists(repo_path / "f.txt")  # fast-forwarded
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
 
@@ -171,14 +171,14 @@ def test_merge_into_default_branch_via_key(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             # feature is current and highlighted; select it explicitly
             branches = app.query_one("#branches", ListView)
             assert branches.highlighted_child.branch.name == "feature"
             await pilot.press("M")  # merge feature into default (main)
-            await pilot.pause()
+            await pilot.pause(0.001)
             # should have switched to main and merged
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
             assert os.path.exists(repo_path / "f.txt")  # fast-forwarded
@@ -191,7 +191,7 @@ def test_merge_into_default_branch_via_key(repo_path, config_env):
             assert "fully merged and can be safely deleted" in label
             assert "Delete branch 'feature'?" in label
             await pilot.press("y")  # yes, delete it
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" not in git(repo_path, "branch", "--list").stdout
 
     run(main())
@@ -204,15 +204,15 @@ def test_merge_into_default_decline_delete(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("M")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
             assert app.screen.__class__.__name__ == "ConfirmScreen"
             await pilot.press("n")  # no, keep the branch
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" in git(repo_path, "branch", "--list").stdout
 
     run(main())
@@ -224,14 +224,14 @@ def test_merge_into_default_on_default_branch_is_noop(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             branches = app.query_one("#branches", ListView)
             # main (default) is highlighted initially
             assert branches.highlighted_child.branch.name == "main"
             await pilot.press("M")
-            await pilot.pause()
+            await pilot.pause(0.001)
             # no dialog, still on main, feature untouched
             assert app.screen.__class__.__name__ == "Screen"
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
@@ -251,11 +251,11 @@ def test_merge_into_default_with_conflict(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("M")
-            await pilot.pause()
+            await pilot.pause(0.001)
             # switched to main, merge conflicted
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
             mh = subprocess.run(
@@ -267,7 +267,7 @@ def test_merge_into_default_with_conflict(repo_path, config_env):
             assert app.screen.__class__.__name__ == "Screen"
             # cleanup: abort the merge
             await pilot.press("A")
-            await pilot.pause()
+            await pilot.pause(0.001)
 
     run(main())
 
@@ -276,10 +276,10 @@ def test_diff_branch_shows_in_diff_panel(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" (current "main" starts highlighted)
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff")
             content = "\n".join(strip.text for strip in diff.lines)
             assert "f.txt" in content
@@ -299,7 +299,7 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             # clean tree: startup diff is blank -> toolbar hidden
             assert app.query_one("#diff-toolbar").display is False
             assert len(app._diff_file_lines) == 0
@@ -308,7 +308,7 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
 
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> main...feature diff, two files
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diff-toolbar").display is True
             assert len(app._diff_file_lines) == 2
             label = app.query_one("#difffile-label", Static)
@@ -324,7 +324,7 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
             assert ids.index("diff-toolbar") == ids.index("diffpanel") + 1
 
             await pilot.click("#difffile-next")
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff")
             assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
             assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
@@ -333,14 +333,14 @@ def test_diff_file_toolbar_multi_file(repo_path, config_env):
             assert app.focused is diff
 
             await pilot.click("#difffile-prev")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == app._diff_file_lines[0]
             assert app.query_one("#difffile-label", Static).content == "Files: 1 of 2"
             assert name.content == "f.txt"
 
             # scrolling the diff by hand also updates the indicator
             diff.scroll_to(y=app._diff_file_lines[1], animate=False)
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#difffile-label", Static).content == "Files: 2 of 2"
             assert name.content == "g.txt"
 
@@ -359,10 +359,10 @@ def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> three-file diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert len(app._diff_file_lines) == 4  # f.txt + big1 + big2 + tiny
             label = app.query_one("#difffile-label", Static)
             name = app.query_one("#difffile-name", Static)
@@ -370,12 +370,12 @@ def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
             assert name.content == "big1.txt"  # git lists files alphabetically
 
             await pilot.click("#difffile-next")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert label.content == "Files: 2 of 4"
             assert name.content == "big2.txt"
 
             await pilot.click("#difffile-next")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert label.content == "Files: 3 of 4"
             assert name.content == "f.txt"
 
@@ -384,14 +384,14 @@ def test_diff_file_toolbar_last_file_clamped(repo_path, config_env):
             diff = app.query_one("#diff")
             assert app._diff_file_lines[3] > diff.max_scroll_y
             await pilot.click("#difffile-next")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == int(diff.max_scroll_y)  # clamped at bottom
             assert label.content == "Files: 4 of 4"
             assert name.content == "tiny.txt"
 
             # prev from the clamped position still lands on the previous header
             await pilot.click("#difffile-prev")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == app._diff_file_lines[2]
             assert label.content == "Files: 3 of 4"
             assert name.content == "f.txt"
@@ -413,10 +413,10 @@ def test_diff_file_toolbar_keyboard_shortcuts(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> two-file diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff")
             label = app.query_one("#difffile-label", Static)
             name = app.query_one("#difffile-name", Static)
@@ -425,18 +425,18 @@ def test_diff_file_toolbar_keyboard_shortcuts(repo_path, config_env):
 
             # keys only act while the Diff panel is focused
             await pilot.press("}")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 0  # unchanged
 
             await pilot.press("4")  # focus diff panel
             await pilot.press("}")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == app._diff_file_lines[1]
             assert label.content == "Files: 2 of 2"
             assert name.content == "g.txt"
 
             await pilot.press("{")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == app._diff_file_lines[0]
             assert label.content == "Files: 1 of 2"
             assert name.content == "f.txt"
@@ -449,10 +449,10 @@ def test_diff_file_toolbar_single_file(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature" -> single-file diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert len(app._diff_file_lines) == 1
             # toolbar stays visible with the label and file name, no prev/next links
             assert app.query_one("#diff-toolbar").display is True
@@ -464,7 +464,7 @@ def test_diff_file_toolbar_single_file(repo_path, config_env):
             # paging keys are no-ops with a single file
             await pilot.press("4")  # focus diff panel
             await pilot.press("}")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(app.query_one("#diff").scroll_offset.y) == 0
             assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
 
@@ -483,26 +483,26 @@ def test_diff_file_toolbar_hidden_for_merge_commit(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("3")  # focus commits
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             merge_index = next(
                 i for i, item in enumerate(commits.children) if "merge feature" in item.row_text
             )
             commits.index = merge_index
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("enter")  # show the merge commit's diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title.startswith("[4] Diff: commit")
             assert len(app._diff_file_lines) == 0
             assert app.query_one("#diff-toolbar").display is False
 
             # a regular commit right after still shows the toolbar
             commits.index = merge_index + 1  # "main work" (touches h.txt)
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert len(app._diff_file_lines) == 1
             assert app.query_one("#diff-toolbar").display is True
             assert app.query_one("#difffile-label", Static).content == "Files: 1 of 1"
@@ -543,7 +543,7 @@ def test_commits_follow_selected_branch(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             title = lambda: app.query_one("#commitspanel").border_title
             # before any branch selection: current branch (main, 1 commit)
@@ -551,32 +551,32 @@ def test_commits_follow_selected_branch(repo_path, config_env):
             assert title() == "[3] Commits"
             # selecting "feature" in Branches retargets the Commits section
             await pilot.press("2")  # main (current) highlighted, commits unchanged
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert commits.children[0].commit.subject == "init"
             await pilot.press("k")  # highlight "feature"
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert commits.children[0].commit.subject == "feature work"
             assert len(commits.children) == 2
             assert title() == "[3] Commits @ feature"
             # graph view follows too
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("3")  # toggle to graph
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert title() == "[3] Graph @ feature"
             graph_text = "\n".join(s.text for s in app.query_one("#graph").lines)
             assert "feature work" in graph_text
             # selecting main again retargets (main == current, no @ marker)
             await pilot.press("2")
             await pilot.press("j")  # highlight main
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert commits.children[0].commit.subject == "init"
             assert title() == "[3] Graph"  # still in graph view, now of main
             graph_text = "\n".join(s.text for s in app.query_one("#graph").lines)
             assert "feature work" not in graph_text
             await pilot.press("3")  # focus section (still graph view)
             await pilot.press("3")  # toggle back to the list view
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert title() == "[3] Commits"
 
     run(main())
@@ -586,7 +586,7 @@ def test_unique_commits_colored_in_commits_panel(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             success = app.get_css_variables()["success"]
 
@@ -598,13 +598,13 @@ def test_unique_commits_colored_in_commits_panel(repo_path, config_env):
             # selecting "feature" highlights only the commit not in main
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature"
-            await pilot.pause()
+            await pilot.pause(0.001)
             by_subject = {i.commit.subject: i for i in commits.children}
             assert success in styles(by_subject["feature work"])
             assert success not in styles(by_subject["init"])
             # back on main: no highlight again
             await pilot.press("j")  # highlight main
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert all(success not in styles(i) for i in commits.children)
 
     run(main())
@@ -614,19 +614,19 @@ def test_press_3_toggles_commits_graph_views(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             graph = app.query_one("#graph")
             title = lambda: app.query_one("#commitspanel").border_title
             # pressing 3 from another section focuses Commits, no toggle
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "commits"
             assert commits.display is True and graph.display is False
             assert title() == "[3] Commits"
             # pressing 3 again toggles to the graph view
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "graph"
             assert commits.display is False and graph.display is True
             assert title() == "[3] Graph"
@@ -634,15 +634,15 @@ def test_press_3_toggles_commits_graph_views(repo_path, config_env):
             assert "init" in content and "*" in content  # graph line + commit
             # and back
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "commits"
             assert commits.display is True and graph.display is False
             assert title() == "[3] Commits"
             # j/k scroll the graph while it is shown
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("j")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#graph").scroll_offset.y >= 0
 
     run(main())
@@ -656,7 +656,7 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             branches = app.query_one("#branches", ListView)
 
             def selected():
@@ -668,28 +668,28 @@ def test_branch_selection_retained_after_switch_and_failed_delete(repo_path, con
             # switching branches keeps the selection on the branch we switched to
             await pilot.press("2")
             branches.index = 1  # main
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main"
             assert selected() == "main"
             assert highlighted_flags() == [False, True]  # visibly highlighted
 
             # failed safe-delete (unmerged) keeps the selection on that branch
             branches.index = 0  # feature
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert selected() == "feature"
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" in git(repo_path, "branch", "--list").stdout
             assert selected() == "feature"
             assert highlighted_flags() == [True, False]  # still visibly highlighted
 
             # after a successful force delete, fall back to the current branch
             await pilot.press("D")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("y")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" not in git(repo_path, "branch", "--list").stdout
             assert selected() == "main"
             assert highlighted_flags() == [True]
@@ -703,7 +703,7 @@ def test_commits_stay_populated_after_merge_and_delete(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             branches = app.query_one("#branches", ListView)
 
@@ -713,17 +713,17 @@ def test_commits_stay_populated_after_merge_and_delete(repo_path, config_env):
             title = lambda: app.query_one("#commitspanel").border_title
             # main is active and highlighted in Branches; select "feature"
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.highlighted_child.branch.name == "main"
             await pilot.press("up")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.highlighted_child.branch.name == "feature"
             assert title() == "[3] Commits @ feature"
             # merge "feature" into main, then delete the merged branch
             await pilot.press("m")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" not in git(repo_path, "branch", "--list").stdout
             # selection fell back to main and the Commits view shows its commits
             assert branches.highlighted_child.branch.name == "main"
@@ -743,7 +743,7 @@ def test_graph_view_updates_like_list_on_merge_delete_and_refresh(repo_path, con
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             graph = app.query_one("#graph")
 
@@ -757,21 +757,21 @@ def test_graph_view_updates_like_list_on_merge_delete_and_refresh(repo_path, con
             # select "feature" in Branches, then switch the Commits section to Graph
             await pilot.press("2")
             await pilot.press("up")  # highlight feature
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert title() == "[3] Commits @ feature"
             await pilot.press("3")
             await pilot.press("3")  # toggle to graph view
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert title() == "[3] Graph @ feature"
             assert "feature work" in graph_text()
             assert "main work" not in graph_text()
             # merge feature into main, then delete the merged branch
             await pilot.press("2")  # back to Branches (feature still highlighted)
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("m")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" not in git(repo_path, "branch", "--list").stdout
             # the list updated...
             assert subjects() == ["Merge branch 'feature'", "main work", "feature work", "init"]
@@ -782,7 +782,7 @@ def test_graph_view_updates_like_list_on_merge_delete_and_refresh(repo_path, con
             # an external commit + manual refresh must update the graph as well
             commit_file(repo_path, "b.txt", "two\n", "external commit")
             await pilot.press("r")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert subjects()[0] == "external commit"
             assert "external commit" in graph_text()
 
@@ -798,7 +798,7 @@ def test_delete_branch_safe_and_force(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             branches = app.query_one("#branches", ListView)
 
             def names():
@@ -807,44 +807,44 @@ def test_delete_branch_safe_and_force(repo_path, config_env):
             # safe delete of a merged branch: "merged" is index 1 (feature, main, merged)
             await pilot.press("2")
             branches.index = 2
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.highlighted_child.branch.name == "merged"
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "merged" not in names()
 
             # safe delete of unmerged "feature" fails, branch remains
             branches.index = 0
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" in names()
 
             # force delete asks for confirmation; "n" cancels
             await pilot.press("D")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "ConfirmScreen"
             # dialog is centered and shows how to proceed/abort
             assert tuple(app.screen.styles.align) == ("center", "middle")
             label = str(app.screen.query_one("#confirm-label", Label).render())
             assert "[y]es" in label and "[esc] cancel" in label
             await pilot.press("n")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" in names()
 
             # "y" confirms the force delete
             await pilot.press("D")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("y")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "feature" not in names()
 
             # cannot delete the current branch
             branches.index = 0
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.highlighted_child.branch.name == "main"
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert "main" in names()
 
     run(main())
@@ -854,17 +854,17 @@ def test_set_default_branch_key(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             # move highlight to "main" (index 1) and set as default
             await pilot.press("down")
             await pilot.press("S")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert get_default_branch() == "main"
             # switch default to feature
             await pilot.press("up")
             await pilot.press("S")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert get_default_branch() == "feature"
             assert app.default_branch == "feature"
 
@@ -880,11 +880,11 @@ def test_merge_conflict_flow(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("up")
             await pilot.press("m")  # conflicting merge
-            await pilot.pause()
+            await pilot.pause(0.001)
             mh = subprocess.run(
                 ["git", "-C", str(repo_path), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
                 capture_output=True,
@@ -894,7 +894,7 @@ def test_merge_conflict_flow(repo_path, config_env):
             labels = [i.row_text for i in files.children]
             assert any("a.txt" in l for l in labels)
             await pilot.press("A")  # abort
-            await pilot.pause()
+            await pilot.pause(0.001)
             mh = subprocess.run(
                 ["git", "-C", str(repo_path), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
                 capture_output=True,
@@ -910,15 +910,15 @@ def test_commit_flow(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("1")
             await pilot.press("a")  # stage all
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("c")  # commit
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press(*"my change")
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
             assert log == "my change"
 
@@ -932,23 +932,23 @@ def test_commit_without_staged_changes_can_stage_all(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("1")
             await pilot.press("c")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "ConfirmScreen"
             label = str(app.screen.query_one("#confirm-label", Label).render())
             assert "stage all" in label.lower()
 
             await pilot.press("y")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "TextPrompt"
             staged = git(repo_path, "diff", "--cached", "--name-only").stdout.splitlines()
             assert set(staged) == {"a.txt", "new.txt"}
 
             await pilot.press(*"stage everything")
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
             assert log == "stage everything"
             assert git(repo_path, "status", "--porcelain").stdout == ""
@@ -963,14 +963,14 @@ def test_commit_without_staged_changes_decline_cancels(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("1")
             await pilot.press("c")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "ConfirmScreen"
 
             await pilot.press("n")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
             assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
             assert git(repo_path, "diff", "--cached", "--name-only").stdout == ""
@@ -985,7 +985,7 @@ def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
 
             def unexpected_git_action(*args, **kwargs):
                 raise AssertionError("a clean tree must not be staged or committed")
@@ -994,7 +994,7 @@ def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
             app.repo.commit = unexpected_git_action
             await pilot.press("1")
             await pilot.press("c")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "MessageScreen"
             label = str(app.screen.query_one("#message-label", Label).render())
             assert label == "Nothing staged, working tree clean"
@@ -1010,7 +1010,7 @@ def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
             assert abs(left_gap - right_gap) <= 1
 
             await pilot.click("#message-ok")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
             assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
             assert git(repo_path, "status", "--porcelain").stdout == ""
@@ -1026,12 +1026,12 @@ def test_commit_prompt_shows_keys_and_footer(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("1")
             await pilot.press("a")  # stage all
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("c")  # commit
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "TextPrompt"
             # dialog is centered and shows how to proceed/abort
             assert tuple(app.screen.styles.align) == ("center", "middle")
@@ -1041,7 +1041,7 @@ def test_commit_prompt_shows_keys_and_footer(repo_path, config_env):
             assert len(app.screen.query(Footer)) == 1
             # esc cancels without committing
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
             log = git(repo_path, "log", "-1", "--pretty=%s").stdout.strip()
             assert log == "init"
@@ -1053,14 +1053,14 @@ def test_panel_titles_show_focus_keys(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#filespanel").border_title == "[1] Files"
             assert app.query_one("#branchespanel").border_title == "[2] Branches"
             assert app.query_one("#commitspanel").border_title == "[3] Commits"
             assert app.query_one("#diffpanel").border_title.startswith("[4] Diff")
             # numeric keys still work while hidden from the footer
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "branches"
 
     run(main())
@@ -1072,7 +1072,7 @@ def test_project_config_branches_first(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.panel_order == ["branches", "files", "commits", "diff"]
             # branches panel is focused on startup, titled [1], and shown first
             assert app.focused.id == "branches"
@@ -1084,15 +1084,15 @@ def test_project_config_branches_first(repo_path, config_env):
             assert app.query_one("#diffpanel").border_title.startswith("[4] Diff")
             # numeric keys follow the configured order
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "files"
             await pilot.press("1")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "branches"
             # branch actions still work from the branches panel
             await pilot.press("up")  # highlight "feature"
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert git(repo_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature"
 
     run(main())
@@ -1104,22 +1104,22 @@ def test_navigating_commits_live_updates_diff(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.repo.commits()
             # clean tree: startup diff is blank while Files is the active panel
             assert app.query_one("#diffpanel").border_title == "[4] Diff"
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             # the latest commit is shown once the Commits panel is active
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {commits[0].short}"
             await pilot.press("j")  # move to the older commit
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#commits", ListView).index == 1
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {commits[1].short}"
             diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "init" in diff_text
             await pilot.press("k")  # and back up
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {commits[0].short}"
 
     run(main())
@@ -1132,7 +1132,7 @@ def test_navigating_files_live_updates_diff(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             files = app.query_one("#files", ListView)
             statuses = app.repo.status()
             assert len(statuses) == 2
@@ -1143,13 +1143,13 @@ def test_navigating_files_live_updates_diff(repo_path, config_env):
                 f"[4] Diff: file {statuses[0].path} vs HEAD"
             )
             await pilot.press("j")  # highlight the second file
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert files.index == 1
             assert app.query_one("#diffpanel").border_title == (
                 f"[4] Diff: file {statuses[1].path} vs HEAD"
             )
             await pilot.press("k")  # back to the first file
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == (
                 f"[4] Diff: file {statuses[0].path} vs HEAD"
             )
@@ -1157,22 +1157,22 @@ def test_navigating_files_live_updates_diff(repo_path, config_env):
             assert "changed" in diff_text
             # arrow keys work too
             await pilot.press("down")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == (
                 f"[4] Diff: file {statuses[1].path} vs HEAD"
             )
             await pilot.press("up")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == (
                 f"[4] Diff: file {statuses[0].path} vs HEAD"
             )
             # leaving the panel switches the diff; focusing it again restores the file diff
             await pilot.press("2")
             await pilot.press("k")  # branches: highlight feature -> branch diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
             await pilot.press("1")  # back to files -> selected file's diff again
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "files"
             assert app.query_one("#diffpanel").border_title == (
                 f"[4] Diff: file {statuses[0].path} vs HEAD"
@@ -1185,24 +1185,24 @@ def test_jk_and_arrows_navigate_lists(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")  # branches: feature, main; current (main) highlighted
             branches = app.query_one("#branches", ListView)
             assert branches.index == 1
             await pilot.press("j")  # clamped at the end
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.index == 1
             await pilot.press("k")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.index == 0
             await pilot.press("k")  # clamped at the start
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.index == 0
             await pilot.press("down")  # arrow keys still work
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.index == 1
             await pilot.press("up")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert branches.index == 0
 
     run(main())
@@ -1217,11 +1217,11 @@ def test_merge_no_ff_via_config(repo_path, tmp_path, monkeypatch):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("up")
             await pilot.press("m")  # merge feature into main with --no-ff
-            await pilot.pause()
+            await pilot.pause(0.001)
             parents = git(
                 repo_path, "rev-list", "--parents", "-n", "1", "HEAD"
             ).stdout.split()
@@ -1239,13 +1239,13 @@ def test_git_diff_colors_mode(repo_path, tmp_path, monkeypatch):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.repo.color is True
             raw = app.repo.diff_branch_vs_default("feature", "main")
             assert "\x1b[" in raw  # ANSI, with color.* slots overridden to theme colors
             await pilot.press("2")
             await pilot.press("k")
-            await pilot.pause()
+            await pilot.pause(0.001)
             title = app.query_one("#diffpanel").border_title
             assert title == "[4] Diff: main...feature"
             content = "\n".join(s.text for s in app.query_one("#diff").lines)
@@ -1273,28 +1273,28 @@ def test_navigating_branches_live_updates_diff(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")  # current branch main starts highlighted -> blank diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff"
             await pilot.press("k")  # highlight feature -> diff vs default branch main
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
             diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in diff_text
             # move to main (the default) -> diff area is blanked
             await pilot.press("j")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff"
             assert len(app.query_one("#diff").lines) == 0
             # to commits -> commit diff; back to branches -> branch diff restored
             await pilot.press("k")
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             latest = app.query_one("#commits", ListView).children[0].commit  # selected branch's latest
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
 
     run(main())
@@ -1307,7 +1307,7 @@ def test_branches_first_startup_shows_branch_vs_default_diff(repo_path, config_e
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             # startup runs the same unified routine as always: Branches is the
             # active selection panel and the current branch (feature) is selected
             title = app.query_one("#diffpanel").border_title
@@ -1320,7 +1320,7 @@ def test_branches_first_startup_shows_branch_vs_default_diff(repo_path, config_e
             assert app.query_one("#difffile-name", Static).content == "f.txt"
             # focusing the commits panel switches back to the latest commit diff
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             latest = app.repo.commits()[0]
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
 
@@ -1334,7 +1334,7 @@ def test_branches_first_on_default_branch_shows_blank_diff(repo_path, config_env
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff"
             assert not app.query_one("#diff").lines
 
@@ -1347,14 +1347,14 @@ def test_default_order_startup_clean_tree_shows_blank_diff(repo_path, config_env
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             # clean working tree: Files is active but has no file -> blank diff
             assert app.focused.id == "files"
             assert app.query_one("#diffpanel").border_title == "[4] Diff"
             assert not app.query_one("#diff").lines
             # selecting the Commits panel brings the commit diff up
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             latest = app.repo.commits()[0]
             assert app.query_one("#diffpanel").border_title == f"[4] Diff: commit {latest.short}"
 
@@ -1365,7 +1365,7 @@ def test_default_order_files_first(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.panel_order == ["files", "branches", "commits", "diff"]
             assert app.focused.id == "files"
             left_ids = [w.id for w in app.query_one("#left").children]
@@ -1378,7 +1378,7 @@ def test_left_column_scales_with_terminal_width(repo_path, config_env):
     async def check(width, height, min_left):
         app = MygitApp(str(repo_path))
         async with app.run_test(size=(width, height)) as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             left = app.query_one("#left").outer_size.width
             assert left >= min_left, f"{width}x{height}: left={left} < {min_left}"
             await pilot.press("q")
@@ -1406,50 +1406,33 @@ def test_help_screen_opens_and_closes(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("?")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "HelpScreen"
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())
 
 
 def test_window_title_defaults_to_mygit(repo_path, config_env):
-    async def main():
-        app = MygitApp(str(repo_path))
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            assert app.title == "mygit"
-
-    run(main())
+    app = MygitApp(str(repo_path))
+    assert app.title == "mygit"
 
 
 def test_window_title_folder_placeholder(repo_path, config_env):
     set_title("mygit: {folder}")
-
-    async def main():
-        app = MygitApp(str(repo_path))
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            assert app.title == "mygit: repo"
-
-    run(main())
+    app = MygitApp(str(repo_path))
+    assert app.title == "mygit: repo"
 
 
 def test_window_title_strips_escape_chars(repo_path, config_env):
     set_title("bad\x1b]0;evil\x07title")
-
-    async def main():
-        app = MygitApp(str(repo_path))
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            assert app.title == "bad]0;eviltitle"
-            assert "\x1b" not in app.title and "\x07" not in app.title
-
-    run(main())
+    app = MygitApp(str(repo_path))
+    assert app.title == "bad]0;eviltitle"
+    assert "\x1b" not in app.title and "\x07" not in app.title
 
 
 def test_file_glyph_modes():
@@ -1481,7 +1464,7 @@ def test_files_panel_shows_status_icons(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             files = app.query_one("#files", ListView)
             rows = [i.row_text for i in files.children]
             assert rows == ["a.txt", "b.txt"]
@@ -1504,7 +1487,7 @@ def test_files_panel_icons_off(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             files = app.query_one("#files", ListView)
             label = getattr(files.children[0].query_one(Label), "_Static__content")
             assert label.plain == "a.txt"
@@ -1520,9 +1503,9 @@ def test_ctrl_z_suspends_app(repo_path, config_env, monkeypatch):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("ctrl+z")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert calls == [1]
 
     run(main())
@@ -1551,14 +1534,14 @@ def test_refresh_racing_branch_selection_keeps_diff(repo_path, config_env):
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("k")  # highlight "feature"; the Highlighted event is queued
             app.refresh_all()  # races the queued event, as a fetch completion would
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
             # a plain refresh with the selection retained keeps the diff too
             app.refresh_all()
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff: main...feature"
             diff_text = "\n".join(s.text for s in app.query_one("#diff").lines)
             assert "f.txt" in diff_text
@@ -1577,16 +1560,16 @@ def test_diff_scroll_kept_when_content_unchanged_reset_when_changed(repo_path, c
         async with app.run_test() as pilot:
             await pilot.press("2")
             await pilot.press("k")  # feature -> multi-file diff
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff")
             diff.scroll_to(y=5, animate=False)
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 5
             app.refresh_all()  # same content after refresh: scroll preserved
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 5
             await pilot.press("3")  # Commits: different content -> scroll reset
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 0
             assert app.query_one("#diffpanel").border_title.startswith("[4] Diff: commit")
 
@@ -1599,20 +1582,20 @@ def test_g_opens_fullscreen_modal_and_leaves_diff_panel_locked(repo_path, config
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
-            await pilot.pause()
+            await pilot.pause(0.001)
             panel_title = app.query_one("#diffpanel").border_title
             assert panel_title == "[4] Diff: main...feature"
             await pilot.press("g")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "DiffModalScreen"
             modal_text = "\n".join(s.text for s in app.screen.query_one("#modal-diff").lines)
             assert "f.txt" in modal_text
             # the Diff panel is untouched by the ad-hoc diff
             assert app.query_one("#diffpanel").border_title == panel_title
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())
@@ -1622,17 +1605,17 @@ def test_d_in_commits_opens_fullscreen_modal(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("3")
-            await pilot.pause()
+            await pilot.pause(0.001)
             panel_title = app.query_one("#diffpanel").border_title
             await pilot.press("d")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "DiffModalScreen"
             assert "..HEAD" in app.screen._title
             assert app.query_one("#diffpanel").border_title == panel_title
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())
@@ -1644,12 +1627,12 @@ def test_missing_default_branch_popup_set_writes_project_config(master_repo_path
     async def main():
         app = MygitApp(str(master_repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "DefaultBranchScreen"
             # prepopulated with 'master' (the common default that exists locally)
             assert app.screen.query_one("#default-branch-input", Input).value == "master"
             await pilot.press("enter")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
             assert app.default_branch == "master"
             content = (master_repo_path / "mygit.toml").read_text()
@@ -1657,7 +1640,7 @@ def test_missing_default_branch_popup_set_writes_project_config(master_repo_path
             # branch-vs-default diffs work now
             await pilot.press("2")
             await pilot.press("k")  # highlight feature
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.query_one("#diffpanel").border_title == "[4] Diff: master...feature"
 
     run(main())
@@ -1667,10 +1650,10 @@ def test_missing_default_branch_popup_decline_quits(master_repo_path, config_env
     async def main():
         app = MygitApp(str(master_repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "DefaultBranchScreen"
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert not (master_repo_path / "mygit.toml").exists()
 
     run(main())
@@ -1686,7 +1669,7 @@ def test_empty_repo_skips_default_branch_popup(tmp_path, config_env):
     async def main():
         app = MygitApp(str(r))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"  # no popup
             assert app.query_one("#diffpanel").border_title == "[4] Diff"
 
@@ -1767,7 +1750,7 @@ def test_theme_mode_diff_panel_uses_theme_colors(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             log = app.query_one("#diff", RichLog)
             app._render_diff(
                 log,
@@ -1778,7 +1761,7 @@ def test_theme_mode_diff_panel_uses_theme_colors(repo_path, config_env):
                 "-old\n"
                 "+new\n",
             )
-            await pilot.pause()
+            await pilot.pause(0.001)
             variables = app.get_css_variables()
             seen = {}
             for strip in log.lines:
@@ -1800,26 +1783,20 @@ def test_git_mode_overrides_use_theme_colors(repo_path, config_env):
     from mygit.config import set_diff_colors
 
     set_diff_colors("git")
-
-    async def main():
-        app = MygitApp(str(repo_path))
-        async with app.run_test() as pilot:
-            await pilot.pause()
-            variables = app.get_css_variables()
-            assert app.repo.color_overrides == {
-                "color.diff.old": variables["error"],
-                "color.diff.new": variables["success"],
-                "color.diff.meta": variables["primary"],
-                "color.diff.frag": variables["accent"],
-                "color.diff.commit": variables["accent"],
-            }
-            # git emits the theme's success color as an ANSI truecolor sequence
-            hex_new = variables["success"].lstrip("#")
-            r, g, b = (int(hex_new[i : i + 2], 16) for i in (0, 2, 4))
-            raw = app.repo.diff_branch_vs_default("feature", "main")
-            assert f"38;2;{r};{g};{b}" in raw
-
-    run(main())
+    app = MygitApp(str(repo_path))
+    variables = app.get_css_variables()
+    assert app.repo.color_overrides == {
+        "color.diff.old": variables["error"],
+        "color.diff.new": variables["success"],
+        "color.diff.meta": variables["primary"],
+        "color.diff.frag": variables["accent"],
+        "color.diff.commit": variables["accent"],
+    }
+    # git emits the theme's success color as an ANSI truecolor sequence
+    hex_new = variables["success"].lstrip("#")
+    r, g, b = (int(hex_new[i : i + 2], 16) for i in (0, 2, 4))
+    raw = app.repo.diff_branch_vs_default("feature", "main")
+    assert f"38;2;{r};{g};{b}" in raw
 
 
 def test_unique_commit_color_literal_rich_color_still_works(repo_path, config_env):
@@ -1830,10 +1807,10 @@ def test_unique_commit_color_literal_rich_color_still_works(repo_path, config_en
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("k")  # highlight "feature"
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             by_subject = {i.commit.subject: i for i in commits.children}
             styles = {
@@ -1864,16 +1841,16 @@ def test_theme_switch_rerenders_diff_and_log(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff", RichLog)
             old = app.get_css_variables()
             assert _segment_colors(diff)["+changed"] == Color.parse(old["success"])
 
             app._log("theme switch test", "success")
             app.theme = "nord"
-            await pilot.pause()
-            await pilot.pause()
-            await pilot.pause()
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
 
             new = app.get_css_variables()
             assert new["success"] != old["success"]
@@ -1896,18 +1873,18 @@ def test_theme_switch_preserves_selection_and_updates_lists(repo_path, config_en
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")  # branches panel
             await pilot.press("k")  # highlight "feature"
-            await pilot.pause()
+            await pilot.pause(0.001)
             branches = app.query_one("#branches", ListView)
             assert branches.highlighted_child.branch.name == "feature"
 
             old = app.get_css_variables()
             app.theme = "nord"
-            await pilot.pause()
-            await pilot.pause()
-            await pilot.pause()
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
 
             new = app.get_css_variables()
             # selection survived the refresh
@@ -1937,42 +1914,42 @@ def test_theme_switch_rerenders_modal_diff_and_help(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")  # branches panel
             await pilot.press("k")  # highlight "feature"
             await pilot.press("enter")  # switch to it
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("g")  # ad-hoc diff vs default -> modal
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "DiffModalScreen"
             modal_log = app.screen.query_one("#modal-diff", RichLog)
             old = app.get_css_variables()
             assert _segment_colors(modal_log)["+feat"] == Color.parse(old["success"])
 
             app.theme = "nord"
-            await pilot.pause()
-            await pilot.pause()
-            await pilot.pause()
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
             new = app.get_css_variables()
             assert _segment_colors(modal_log)["+feat"] == Color.parse(new["success"])
             await pilot.press("q")  # close modal
-            await pilot.pause()
+            await pilot.pause(0.001)
 
             await pilot.press("?")  # help screen
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "HelpScreen"
             table = app.screen.query_one("#help-box", Static).content
             assert table.columns[0].style == f"bold {new['primary']}"
             app.theme = "textual-dark"
-            await pilot.pause()
-            await pilot.pause()
-            await pilot.pause()
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
+            await pilot.pause(0.001)
             table = app.screen.query_one("#help-box", Static).content
             assert table.columns[0].style == (
                 f"bold {app.get_css_variables()['primary']}"
             )
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())
@@ -1988,7 +1965,7 @@ def test_startup_applies_configured_theme(repo_path, config_env):
 
     async def main():
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.theme == "nord"
 
     run(main())
@@ -2003,7 +1980,7 @@ def test_startup_unknown_theme_falls_back_with_warning(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.theme != "no-such-theme"
             assert app.theme == app._startup_theme
             log_text = "\n".join(s.text for s in app.query_one("#log", RichLog).lines)
@@ -2016,7 +1993,7 @@ def test_quit_without_theme_change_exits_directly(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("q")
             assert app._exit  # no prompt: exit happened immediately
 
@@ -2027,11 +2004,11 @@ def test_quit_no_prompt_when_theme_returned_to_startup(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = "nord"
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = app._startup_theme
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("q")
             assert app._exit  # net-zero change: no prompt
 
@@ -2044,17 +2021,17 @@ def test_quit_prompt_save_theme_to_user(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = "nord"
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "SaveThemeScreen"
             # no project override in this repo: no removal disclosed
             label = app.screen.query_one("#confirm-label", Label)
             assert "override" not in str(getattr(label, "_Static__content"))
             await pilot.press("u")
-            await pilot.pause()
+            await pilot.pause(0.001)
         # app has exited; the user config now carries the theme
         assert json.loads(config_env.read_text())["theme"] == "nord"
 
@@ -2067,14 +2044,14 @@ def test_quit_prompt_save_theme_to_project(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = "nord"
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "SaveThemeScreen"
             await pilot.press("p")
-            await pilot.pause()
+            await pilot.pause(0.001)
         toml = repo_path / "mygit.toml"
         assert toml.exists()
         assert 'theme = "nord"' in toml.read_text()
@@ -2090,14 +2067,14 @@ def test_quit_prompt_dont_save(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = "nord"
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "SaveThemeScreen"
             await pilot.press("n")
-            await pilot.pause()
+            await pilot.pause(0.001)
         assert not (repo_path / "mygit.toml").exists()
         assert not config_env.exists() or "theme" not in json.loads(config_env.read_text())
 
@@ -2108,14 +2085,14 @@ def test_ctrl_q_also_prompts_and_escape_dont_save(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = "nord"
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("ctrl+q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "SaveThemeScreen"
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app._exit
 
     run(main())
@@ -2131,18 +2108,18 @@ def test_quit_prompt_user_save_removes_project_override(repo_path, config_env):
         app = MygitApp(str(repo_path))
         assert app.theme == "gruvbox"
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             app.theme = "nord"
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("q")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "SaveThemeScreen"
             # the prompt discloses the removal of the project override
             label = app.screen.query_one("#confirm-label", Label)
             content = str(getattr(label, "_Static__content"))
             assert "removes this project's 'gruvbox' override" in content
             await pilot.press("u")
-            await pilot.pause()
+            await pilot.pause(0.001)
         # user config saved...
         assert json.loads(config_env.read_text())["theme"] == "nord"
         # ...and the project override removed, other keys preserved
@@ -2160,31 +2137,31 @@ def test_vim_page_keys_page_the_focused_diff_panel(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff")
             height = diff.scrollable_content_region.height
             assert diff.max_scroll_y > 2 * height  # enough content to page through
 
             # keys do nothing to the diff while a list panel is focused
             await pilot.press("1")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 0
 
             await pilot.press("4")  # focus the Diff panel
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == height
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 2 * height
             await pilot.press("ctrl+b")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == height
             await pilot.press("ctrl+b")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == 0
 
             # PgDn/PgUp page the same panel by the same amount
@@ -2197,9 +2174,9 @@ def test_vim_page_keys_page_the_focused_diff_panel(repo_path, config_env):
 
             # paging clamps at the bottom instead of overshooting
             diff.scroll_to(y=diff.max_scroll_y, animate=False)
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == int(diff.max_scroll_y)
 
     run(main())
@@ -2214,23 +2191,23 @@ def test_vim_page_keys_page_the_focused_list_only(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("3")  # focus Commits; diff follows the selected commit
-            await pilot.pause()
+            await pilot.pause(0.001)
             commits = app.query_one("#commits", ListView)
             diff = app.query_one("#diff")
             assert diff.max_scroll_y > 0
 
             # page the diff down first, then move focus to the list
             await pilot.press("4")
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff_y = int(diff.scroll_offset.y)
             assert diff_y > 0
 
             await pilot.press("3")  # back to the Commits list (no view toggle)
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.focused.id == "commits"
             assert int(diff.scroll_offset.y) == diff_y  # same content: scroll kept
 
@@ -2238,13 +2215,13 @@ def test_vim_page_keys_page_the_focused_list_only(repo_path, config_env):
             assert commits.max_scroll_y > height
             highlighted = commits.highlighted_child
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(commits.scroll_offset.y) == height
             assert commits.highlighted_child is highlighted  # paging scrolls, like PgDn
             assert int(diff.scroll_offset.y) == diff_y  # only the active panel pages
 
             await pilot.press("ctrl+b")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(commits.scroll_offset.y) == 0
             assert int(diff.scroll_offset.y) == diff_y
 
@@ -2258,19 +2235,19 @@ def test_vim_page_keys_page_the_graph_view(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("3")
             await pilot.press("3")  # toggle to the Graph view
-            await pilot.pause()
+            await pilot.pause(0.001)
             graph = app.query_one("#graph")
             assert app.focused.id == "graph"
             height = graph.scrollable_content_region.height
             assert graph.max_scroll_y > height
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(graph.scroll_offset.y) == height
             await pilot.press("ctrl+b")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(graph.scroll_offset.y) == 0
 
     run(main())
@@ -2283,10 +2260,10 @@ def test_vim_page_keys_page_the_fullscreen_diff_modal(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             await pilot.press("2")
             await pilot.press("g")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "DiffModalScreen"
             modal = app.screen.query_one("#modal-diff")
             height = modal.scrollable_content_region.height
@@ -2295,19 +2272,19 @@ def test_vim_page_keys_page_the_fullscreen_diff_modal(repo_path, config_env):
             diff_y = int(diff.scroll_offset.y)
 
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(modal.scroll_offset.y) == height
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(modal.scroll_offset.y) == 2 * height
             await pilot.press("ctrl+b")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(modal.scroll_offset.y) == height
             # the Diff panel behind the modal is untouched
             assert int(diff.scroll_offset.y) == diff_y
 
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())
@@ -2319,37 +2296,37 @@ def test_vim_page_keys_ignore_non_scrollable_focus(repo_path, config_env):
     async def main():
         app = MygitApp(str(repo_path))
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await pilot.pause(0.001)
             diff = app.query_one("#diff")
             await pilot.press("4")
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) > 0
 
             # help modal: nothing scrollable is focused, so the diff must not page
             await pilot.press("?")
-            await pilot.pause()
+            await pilot.pause(0.001)
             y = int(diff.scroll_offset.y)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) == y
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
 
             # commit prompt: the Input keeps ctrl+f for itself; the diff behind
             # the modal must not page either
             await pilot.press("1")
             await pilot.press("a")  # stage all
             await pilot.press("c")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "TextPrompt"
             y = int(diff.scroll_offset.y)
             await pilot.press("ctrl+f")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "TextPrompt"  # still open
             assert int(diff.scroll_offset.y) == y
             await pilot.press("escape")
-            await pilot.pause()
+            await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
     run(main())

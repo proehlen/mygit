@@ -187,25 +187,41 @@ def test_pull_conflict_shows_dialog(remote_env):
 
 
 def test_fetch_indicator_visible_during_slow_fetch(remote_env, monkeypatch):
-    import time
+    import threading
 
     from mygit.git import GitRepo
 
-    repo, remote = remote_env
+    repo, _ = remote_env
     orig = GitRepo.fetch
-    monkeypatch.setattr(GitRepo, "fetch", lambda self, r: (time.sleep(1.5), orig(self, r))[1])
+    fetch_started = threading.Event()
+    release_fetch = threading.Event()
+
+    def slow_fetch(self, remote_name):
+        fetch_started.set()
+        assert release_fetch.wait(timeout=5), "timed out waiting to finish the fetch"
+        return orig(self, remote_name)
+
+    monkeypatch.setattr(GitRepo, "fetch", slow_fetch)
 
     async def main():
         app = MygitApp(str(repo))
         async with app.run_test() as pilot:
-            await pilot.pause(0.3)
-            assert app._busy == "fetching"
-            title = app.query_one("#branchespanel").border_title
-            assert "⟳ fetching…" in title, title
-            for _ in range(100):
-                await pilot.pause(0.05)
+            try:
+                for _ in range(200):
+                    if fetch_started.is_set():
+                        break
+                    await pilot.pause(0.01)
+                assert fetch_started.is_set()
+                assert app._busy == "fetching"
+                title = app.query_one("#branchespanel").border_title
+                assert "⟳ fetching…" in title, title
+            finally:
+                release_fetch.set()
+
+            for _ in range(200):
                 if app._busy is None:
                     break
+                await pilot.pause(0.01)
             assert app._busy is None
             assert "fetching" not in app.query_one("#branchespanel").border_title
 
@@ -213,15 +229,23 @@ def test_fetch_indicator_visible_during_slow_fetch(remote_env, monkeypatch):
 
 
 def test_push_dialog_closes_immediately_and_indicates(remote_env, monkeypatch):
-    import time
+    import threading
 
     from mygit.git import GitRepo
 
-    repo, remote = remote_env
+    repo, _ = remote_env
     git(repo, "checkout", "-qb", "feature")
     git(repo, "checkout", "-q", "main")
     orig = GitRepo.push
-    monkeypatch.setattr(GitRepo, "push", lambda self, r, b: (time.sleep(1.5), orig(self, r, b))[1])
+    push_started = threading.Event()
+    release_push = threading.Event()
+
+    def slow_push(self, remote_name, branch):
+        push_started.set()
+        assert release_push.wait(timeout=5), "timed out waiting to finish the push"
+        return orig(self, remote_name, branch)
+
+    monkeypatch.setattr(GitRepo, "push", slow_push)
 
     async def main():
         app = MygitApp(str(repo))
@@ -238,15 +262,23 @@ def test_push_dialog_closes_immediately_and_indicates(remote_env, monkeypatch):
             await pilot.pause()
             assert app.screen.__class__.__name__ == "ConfirmScreen"
             await pilot.press("y")
-            await pilot.pause(0.2)
-            # dialog closed right away, push running in background with indicator
-            assert app.screen.__class__.__name__ == "Screen"
-            assert app._busy == "pushing"
-            assert "⟳ pushing…" in app.query_one("#branchespanel").border_title
-            for _ in range(100):
-                await pilot.pause(0.05)
+            try:
+                for _ in range(200):
+                    if push_started.is_set():
+                        break
+                    await pilot.pause(0.01)
+                assert push_started.is_set()
+                # The dialog closes while the push is still blocked in the worker.
+                assert app.screen.__class__.__name__ == "Screen"
+                assert app._busy == "pushing"
+                assert "⟳ pushing…" in app.query_one("#branchespanel").border_title
+            finally:
+                release_push.set()
+
+            for _ in range(200):
                 if app._busy is None:
                     break
+                await pilot.pause(0.01)
             assert app._busy is None
 
     run(main())
