@@ -3,7 +3,7 @@ import os
 import subprocess
 
 import pytest
-from textual.widgets import Label, ListView, Static
+from textual.widgets import Button, Label, ListView, Static
 
 from mygit.app import MygitApp
 from mygit.config import get_default_branch, set_title
@@ -975,6 +975,38 @@ def test_commit_without_staged_changes_decline_cancels(repo_path, config_env):
             assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
             assert git(repo_path, "diff", "--cached", "--name-only").stdout == ""
             assert git(repo_path, "status", "--porcelain").stdout == " M a.txt\n"
+
+    run(main())
+
+
+def test_commit_with_clean_working_tree_shows_message(repo_path, config_env):
+    original_head = git(repo_path, "rev-parse", "HEAD").stdout.strip()
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause()
+
+            def unexpected_git_action(*args, **kwargs):
+                raise AssertionError("a clean tree must not be staged or committed")
+
+            app.repo.stage_all = unexpected_git_action
+            app.repo.commit = unexpected_git_action
+            await pilot.press("1")
+            await pilot.press("c")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "MessageScreen"
+            label = str(app.screen.query_one("#message-label", Label).render())
+            assert label == "Nothing staged, working tree clean"
+            buttons = list(app.screen.query(Button))
+            assert len(buttons) == 1
+            assert str(buttons[0].label).strip() == "OK"
+
+            await pilot.click("#message-ok")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "Screen"
+            assert git(repo_path, "rev-parse", "HEAD").stdout.strip() == original_head
+            assert git(repo_path, "status", "--porcelain").stdout == ""
 
     run(main())
 
