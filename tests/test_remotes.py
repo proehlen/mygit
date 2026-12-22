@@ -313,6 +313,142 @@ def test_second_push_while_push_running_is_ignored(remote_env, monkeypatch):
     run(main())
 
 
+@pytest.mark.parametrize("key", ["P", "p"])
+def test_push_pull_during_fetch_is_ignored(remote_env, monkeypatch, key):
+    import threading
+
+    from mygit.git import GitRepo
+
+    repo, _ = remote_env
+    fetch_started = threading.Event()
+    release_fetch = threading.Event()
+    operations = []
+
+    def slow_fetch(self, remote_name):
+        fetch_started.set()
+        assert release_fetch.wait(timeout=5), "timed out waiting to finish the fetch"
+        return True, ""
+
+    def record_push(self, remote_name, branch):
+        operations.append(("push", branch))
+        return True, ""
+
+    def record_pull(self, remote_name, branch):
+        operations.append(("pull", branch))
+        return True, ""
+
+    monkeypatch.setattr(GitRepo, "fetch", slow_fetch)
+    monkeypatch.setattr(GitRepo, "push", record_push)
+    monkeypatch.setattr(GitRepo, "pull", record_pull)
+
+    async def main():
+        app = MygitApp(str(repo))
+        app.fetch_interval = 0
+        async with app.run_test() as pilot:
+            try:
+                await pilot.pause()
+                for _ in range(100):
+                    if fetch_started.is_set():
+                        break
+                    await pilot.pause(0.02)
+                assert fetch_started.is_set()
+                assert app._busy == "fetching"
+
+                await pilot.press("2")
+                await pilot.press(key)
+                await pilot.pause(0.1)
+                assert operations == []
+                assert app._busy == "fetching"
+                assert app.screen.__class__.__name__ == "Screen"
+            finally:
+                release_fetch.set()
+
+            for _ in range(100):
+                if app._busy is None:
+                    break
+                await pilot.pause(0.05)
+            assert app._busy is None
+            assert operations == []
+
+    run(main())
+
+
+def test_push_confirmation_rechecks_busy_before_starting(remote_env, monkeypatch):
+    import threading
+
+    from mygit.git import GitRepo
+
+    repo, _ = remote_env
+    git(repo, "checkout", "-qb", "feature")
+    git(repo, "checkout", "-q", "main")
+    block_fetch = threading.Event()
+    startup_fetch_done = threading.Event()
+    fetch_started = threading.Event()
+    release_fetch = threading.Event()
+    push_calls = []
+
+    def controlled_fetch(self, remote_name):
+        if block_fetch.is_set():
+            fetch_started.set()
+            assert release_fetch.wait(timeout=5), "timed out waiting to finish the fetch"
+        else:
+            startup_fetch_done.set()
+        return True, ""
+
+    def record_push(self, remote_name, branch):
+        push_calls.append(branch)
+        return True, ""
+
+    monkeypatch.setattr(GitRepo, "fetch", controlled_fetch)
+    monkeypatch.setattr(GitRepo, "push", record_push)
+
+    async def main():
+        app = MygitApp(str(repo))
+        app.fetch_interval = 0
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            for _ in range(100):
+                if startup_fetch_done.is_set() and app._busy is None:
+                    break
+                await pilot.pause(0.02)
+            assert startup_fetch_done.is_set()
+            assert app._busy is None
+
+            await pilot.press("2")
+            await pilot.press("k")  # select feature (not active)
+            await pilot.pause()
+            await pilot.press("P")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ConfirmScreen"
+
+            # Start a fetch after the dialog opened but before it is confirmed.
+            block_fetch.set()
+            app._maybe_fetch()
+            try:
+                for _ in range(100):
+                    if fetch_started.is_set():
+                        break
+                    await pilot.pause(0.02)
+                assert fetch_started.is_set()
+                assert app._busy == "fetching"
+
+                await pilot.press("y")
+                await pilot.pause(0.1)
+                assert push_calls == []
+                assert app._busy == "fetching"
+            finally:
+                release_fetch.set()
+
+            for _ in range(100):
+                if app._busy is None:
+                    break
+                await pilot.pause(0.05)
+            assert app._busy is None
+            assert push_calls == []
+
+    run(main())
+
+
 def test_fetch_only_on_start_refresh_and_interval(remote_env, monkeypatch):
     from mygit.config import set_fetch_interval
     from mygit.git import GitRepo

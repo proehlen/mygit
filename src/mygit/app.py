@@ -1790,14 +1790,17 @@ class MygitApp(App[None]):
         self._push_pull("pull")
 
     def _push_pull(self, kind: str) -> None:
-        # The worker is exclusive: starting another push/pull would cancel the
-        # in-flight operation, whose cancelled worker has no result to unpack.
-        if self._busy in ("pushing", "pulling"):
+        # Fetch, push, and pull share the same worker group and busy state.
+        # Do not let a new operation cancel an in-flight one.
+        if self._busy is not None:
             return
         current = self.repo.current_branch
         selected = getattr(self._selected("branches"), "branch", None)
 
         def run() -> None:
+            # A fetch may have started while a confirmation dialog was open.
+            if self._busy is not None:
+                return
             # dialog is already dismissed; run the git operation in a worker so
             # the UI stays responsive and shows a "⟳ pushing…/pulling…" indicator
             self._busy = f"{kind}ing"
