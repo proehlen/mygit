@@ -65,6 +65,7 @@ Run the tests with `uv run pytest`.
 | `3` pressed again while in Commits | Commits | toggle between the commit list and a `git log --graph` style Graph view |
 | — | Commits / Graph | both follow the branch selected in the Branches panel (title shows `@ branch` when not the current branch, plus `(vs <upstream>)` when highlighting compares against the upstream; HEAD before any branch selection) |
 | arrows / `j` `k` / `enter` | Commits | move the selected commit (Diff panel follows with the commit's diff) |
+| `y` | Commits | yank (copy) the selected commit id to the clipboard |
 | `j` / `k` / arrows | Diff | scroll (PgUp/PgDn/Ctrl+B/Ctrl+F page) |
 
 ## Branch status (read-only CLI)

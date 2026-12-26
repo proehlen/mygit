@@ -86,6 +86,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("highlight", "commits not on the shown branch's upstream (unpushed; title shows '(vs ...')), or not in the default branch when the branch has no upstream"),
         ("arrows/j/k/enter", "move the selected commit (Diff panel follows with the commit's diff)"),
         ("d", "diff selected commit vs current branch (opens fullscreen, Diff panel stays unchanged)"),
+        ("y", "yank (copy) the selected commit id to the clipboard"),
     ]),
     ("[4] Diff panel", [
         ("arrows/j/k", "scroll"),
@@ -689,6 +690,8 @@ class MygitApp(App[None]):
         Binding("A", "merge_abort", "Abort merge", show=False),
         Binding("p", "branch_pull", "Pull", show=False),
         Binding("P", "branch_push", "Push", show=False),
+        # Commits panel
+        Binding("y", "commits_yank", "Yank commit id", show=False),
         # vim-style navigation: j/k move in lists, scroll in the diff panel
         Binding("j", "move_down", show=False),
         Binding("k", "move_up", show=False),
@@ -1954,6 +1957,18 @@ class MygitApp(App[None]):
             if not force:
                 self._log("if it has unmerged changes, force delete with D", "warning")
         self.refresh_all()
+
+    # ---- commits panel ------------------------------------------------------
+    def action_commits_yank(self) -> None:
+        """y in Commits: copy the selected commit's id to the clipboard."""
+        if self._panel() != "commits":
+            return
+        item = self._selected("commits")
+        commit: Commit | None = getattr(item, "commit", None)
+        if commit is None:
+            return
+        self.copy_to_clipboard(commit.sha)
+        self._log(f"yanked {commit.short} to clipboard", "success")
 
     # ---- diffs ------------------------------------------------------------
     def _diff_context(self) -> None:
