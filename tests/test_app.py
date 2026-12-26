@@ -1621,6 +1621,47 @@ def test_d_in_commits_opens_fullscreen_modal(repo_path, config_env):
     run(main())
 
 
+def test_y_in_commits_yanks_commit_id(repo_path, config_env, monkeypatch):
+    yanked = []
+    monkeypatch.setattr(
+        MygitApp, "copy_to_clipboard", lambda self, text: yanked.append(text)
+    )
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("3")  # focus commits
+            await pilot.pause(0.001)
+            await pilot.press("y")
+            await pilot.pause(0.001)
+            head = git(repo_path, "rev-parse", "HEAD").stdout.strip()
+            assert yanked == [head]
+            log_text = "\n".join(s.text for s in app.query_one("#log").lines)
+            assert "yanked" in log_text
+
+    run(main())
+
+
+def test_y_outside_commits_does_not_yank(repo_path, config_env, monkeypatch):
+    yanked = []
+    monkeypatch.setattr(
+        MygitApp, "copy_to_clipboard", lambda self, text: yanked.append(text)
+    )
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("1")  # focus files, not commits
+            await pilot.pause(0.001)
+            await pilot.press("y")
+            await pilot.pause(0.001)
+            assert yanked == []
+
+    run(main())
+
+
 def test_missing_default_branch_popup_set_writes_project_config(master_repo_path, config_env):
     from textual.widgets import Input
 
