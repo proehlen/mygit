@@ -2,6 +2,8 @@
 
 A lazygit-like terminal UI for git, built with [Textual](https://textual.textualize.io/).
 
+![mygit main window: Files, Branches, Commits and Diff panels](assets/screenshot.png)
+
 ## Run
 
 ```sh
@@ -67,6 +69,10 @@ Run the tests with `uv run pytest`.
 | arrows / `j` `k` / `enter` | Commits | move the selected commit (Diff panel follows with the commit's diff) |
 | `y` | Commits | yank (copy) the selected commit id to the clipboard |
 | `j` / `k` / arrows | Diff | scroll (PgUp/PgDn/Ctrl+B/Ctrl+F page) |
+
+The Commits panel doubles as a `git log --graph` style view — press `3` again while it is focused:
+
+![mygit Graph view: commit history of main with merge structure](assets/screenshot-graph.png)
 
 ## Branch status (read-only CLI)
 
