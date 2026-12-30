@@ -3,6 +3,8 @@ import os
 import subprocess
 
 import pytest
+from textual import events
+from textual.containers import VerticalScroll
 from textual.widgets import Button, Label, ListView, Static
 
 from mygit.app import MygitApp
@@ -2344,7 +2346,8 @@ def test_vim_page_keys_ignore_non_scrollable_focus(repo_path, config_env):
             await pilot.pause(0.001)
             assert int(diff.scroll_offset.y) > 0
 
-            # help modal: nothing scrollable is focused, so the diff must not page
+            # help modal: ctrl+f pages the help scroll (bound on the modal),
+            # but the diff behind the modal must not page
             await pilot.press("?")
             await pilot.pause(0.001)
             y = int(diff.scroll_offset.y)
@@ -2369,5 +2372,135 @@ def test_vim_page_keys_ignore_non_scrollable_focus(repo_path, config_env):
             await pilot.press("escape")
             await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_refresh_picks_up_externally_deleted_file(repo_path, config_env):
+    """Regression: an untracked file deleted in another terminal must disappear
+    from the Files panel on manual refresh (r), not linger until restart."""
+    (repo_path / "stale.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" in rows
+
+            # delete the file externally (simulating another terminal)
+            (repo_path / "stale.txt").unlink()
+
+            await pilot.press("r")
+            await pilot.pause(0.1)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" not in rows
+
+    run(main())
+
+
+def test_shift_r_also_refreshes(repo_path, config_env):
+    """Uppercase R (Shift+r) is bound as a refresh alias, matching user expectation."""
+    (repo_path / "stale.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" in rows
+
+            (repo_path / "stale.txt").unlink()
+
+            await pilot.press("R")
+            await pilot.pause(0.1)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" not in rows
+
+    run(main())
+
+
+def test_app_focus_refreshes_files(repo_path, config_env):
+    """Regaining window focus (alt-tab back) refreshes the UI to pick up
+    external changes, so a file deleted elsewhere disappears without pressing r."""
+    (repo_path / "stale.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" in rows
+
+            (repo_path / "stale.txt").unlink()
+
+            # simulate the terminal reporting the app regained focus
+            app.post_message(events.AppFocus())
+            await pilot.pause(0.1)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" not in rows
+
+    run(main())
+
+
+def test_help_screen_is_scrollable(repo_path, config_env):
+    """The help dialog renders its content inside a VerticalScroll and scrolls
+    with j/k. Regression: an auto-width scroll container circularly measured
+    the auto-width Static to 0x0, rendering an empty box; the container needs
+    a definite width and the content must visibly render and scroll."""
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test(size=(120, 24)) as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("?")
+            await pilot.pause(0.001)
+            screen = app.screen
+            assert screen.__class__.__name__ == "HelpScreen"
+            scroll = screen.query_one("#help-scroll", VerticalScroll)
+            box = screen.query_one("#help-box", Static)
+            # content actually rendered, not collapsed to an empty box
+            assert box.region.width > 40
+            assert box.region.height > 10
+            # on a short terminal the content exceeds max-height and scrolls
+            assert scroll.max_scroll_y > 0
+            await pilot.press("j")
+            await pilot.pause(0.1)
+            assert scroll.scroll_offset.y > 0
+            await pilot.press("k")
+            await pilot.pause(0.1)
+            assert scroll.scroll_offset.y == 0
+            await pilot.press("q")
+            await pilot.pause(0.001)
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_app_focus_refreshes_files_behind_modal(repo_path, config_env):
+    """A focus-triggered refresh runs even while a modal (help) is open, so
+    the Files panel is already up to date when the modal closes."""
+    (repo_path / "behind.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "behind.txt" in rows
+            await pilot.press("?")
+            await pilot.pause(0.001)
+            assert app.screen.__class__.__name__ == "HelpScreen"
+            (repo_path / "behind.txt").unlink()
+            app.post_message(events.AppFocus())
+            await pilot.pause(0.3)
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert app.screen.__class__.__name__ == "Screen"
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "behind.txt" not in rows
 
     run(main())
