@@ -55,7 +55,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("j / k", "move down / up in lists (arrow keys work too); scroll in Diff/Graph"),
         ("pgup/pgdn, ctrl+b/ctrl+f", "page up / down in the focused panel (lists, Diff, Graph, fullscreen diff)"),
         ("tab", "cycle panels"),
-        ("r / R", "refresh (also refreshes on window focus)"),
+        ("r / R", "refresh (also on window focus, on terminals that report focus)"),
         ("?", "this help"),
         ("q", "quit"),
         ("ctrl+z", "suspend mygit to the background (fg to resume)"),
@@ -318,10 +318,14 @@ class HelpScreen(ModalScreen[None]):
         Binding("q", "close", show=False),
         Binding("?", "close", show=False),
         Binding("enter", "close", show=False),
-        # app-level j/k never fire while a modal is open (Textual truncates
-        # the binding chain at the last modal screen), so bind them here
+        # app-level j/k and ctrl+f/ctrl+b never fire while a modal is open
+        # (Textual truncates the binding chain at the last modal screen),
+        # so bind them here; arrows and pgup/pgdn work natively on the
+        # focused VerticalScroll
         Binding("j", "scroll_down", show=False),
         Binding("k", "scroll_up", show=False),
+        Binding("ctrl+f", "scroll_page_down", show=False),
+        Binding("ctrl+b", "scroll_page_up", show=False),
     ]
 
     def __init__(self, key_style: str = "bold primary") -> None:
@@ -360,6 +364,12 @@ class HelpScreen(ModalScreen[None]):
 
     def action_scroll_up(self) -> None:
         self.query_one("#help-scroll", VerticalScroll).scroll_up(animate=False)
+
+    def action_scroll_page_down(self) -> None:
+        self.query_one("#help-scroll", VerticalScroll).scroll_page_down(animate=False)
+
+    def action_scroll_page_up(self) -> None:
+        self.query_one("#help-scroll", VerticalScroll).scroll_page_up(animate=False)
 
 
 class InfoScreen(ModalScreen[None]):
@@ -662,11 +672,11 @@ class MygitApp(App[None]):
     #default-branch-input { width: 100%; }
     #prompt-label { width: 100%; height: auto; }
     #help-scroll {
-        width: auto; max-width: 96%; height: auto; max-height: 90%;
+        width: 100; max-width: 96%; height: auto; max-height: 90%;
         padding: 1 2; border: round $accent; background: $surface;
     }
     #help-box {
-        width: auto; height: auto;
+        width: 1fr; height: auto;
     }
     #confirm-box {
         width: 80; max-width: 96%; height: auto; padding: 1 2;
