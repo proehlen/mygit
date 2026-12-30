@@ -7,7 +7,7 @@ from textual.timer import Timer
 from textual.worker import Worker, WorkerState
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Center, Horizontal, ScrollableContainer, Vertical
+from textual.containers import Center, Horizontal, ScrollableContainer, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.theme import Theme
@@ -55,7 +55,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("j / k", "move down / up in lists (arrow keys work too); scroll in Diff/Graph"),
         ("pgup/pgdn, ctrl+b/ctrl+f", "page up / down in the focused panel (lists, Diff, Graph, fullscreen diff)"),
         ("tab", "cycle panels"),
-        ("r", "refresh"),
+        ("r / R", "refresh (also refreshes on window focus)"),
         ("?", "this help"),
         ("q", "quit"),
         ("ctrl+z", "suspend mygit to the background (fg to resume)"),
@@ -318,6 +318,10 @@ class HelpScreen(ModalScreen[None]):
         Binding("q", "close", show=False),
         Binding("?", "close", show=False),
         Binding("enter", "close", show=False),
+        # app-level j/k never fire while a modal is open (Textual truncates
+        # the binding chain at the last modal screen), so bind them here
+        Binding("j", "scroll_down", show=False),
+        Binding("k", "scroll_up", show=False),
     ]
 
     def __init__(self, key_style: str = "bold primary") -> None:
@@ -326,10 +330,12 @@ class HelpScreen(ModalScreen[None]):
         self._key_style = key_style
 
     def compose(self) -> ComposeResult:
-        yield Static(id="help-box")
+        with VerticalScroll(id="help-scroll"):
+            yield Static(id="help-box")
 
     def on_mount(self) -> None:
         self._refresh_table()
+        self.query_one("#help-scroll", VerticalScroll).focus()
         app = self.app
         if isinstance(app, MygitApp):
             app.theme_changed_signal.subscribe(self, self._on_theme_changed)
@@ -348,6 +354,12 @@ class HelpScreen(ModalScreen[None]):
 
     def action_close(self) -> None:
         self.dismiss()
+
+    def action_scroll_down(self) -> None:
+        self.query_one("#help-scroll", VerticalScroll).scroll_down(animate=False)
+
+    def action_scroll_up(self) -> None:
+        self.query_one("#help-scroll", VerticalScroll).scroll_up(animate=False)
 
 
 class InfoScreen(ModalScreen[None]):
@@ -649,9 +661,12 @@ class MygitApp(App[None]):
     #default-branch-label { width: 100%; height: auto; }
     #default-branch-input { width: 100%; }
     #prompt-label { width: 100%; height: auto; }
-    #help-box {
+    #help-scroll {
         width: auto; max-width: 96%; height: auto; max-height: 90%;
         padding: 1 2; border: round $accent; background: $surface;
+    }
+    #help-box {
+        width: auto; height: auto;
     }
     #confirm-box {
         width: 80; max-width: 96%; height: auto; padding: 1 2;
@@ -666,6 +681,7 @@ class MygitApp(App[None]):
         Binding("ctrl+q", "quit_app", "Quit", show=False),
         Binding("?", "help", "Help"),
         Binding("r", "refresh", "Refresh"),
+        Binding("R", "refresh", "Refresh", show=False),
         # Textual runs the tty in raw mode, so Ctrl-Z arrives as a key event
         # instead of SIGTSTP; route it to App.action_suspend_process, which
         # sends SIGTSTP (the driver restores cooked mode while stopped)
@@ -887,13 +903,16 @@ class MygitApp(App[None]):
             self._fetch_timer.pause()
 
     def on_app_focus(self, event: events.AppFocus) -> None:
-        """Resume the periodic fetch on refocus and fetch once to catch up.
+        """Resume the periodic fetch on refocus, refresh the UI to pick up
+        external changes, and fetch once to catch up.
 
-        The catch-up is deferred to after refresh because this handler runs
-        before App._on_app_focus in the MRO, so app_focus is not updated yet.
+        The refresh and catch-up fetch are deferred to after refresh because
+        this handler runs before App._on_app_focus in the MRO, so app_focus
+        is not updated yet.
         """
         if self._fetch_timer is not None:
             self._fetch_timer.resume()
+        self.call_after_refresh(self.refresh_all)
         if self.fetch_interval > 0:
             self.call_after_refresh(self._maybe_fetch)
 

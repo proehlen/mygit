@@ -3,6 +3,7 @@ import os
 import subprocess
 
 import pytest
+from textual import events
 from textual.widgets import Button, Label, ListView, Static
 
 from mygit.app import MygitApp
@@ -2367,6 +2368,99 @@ def test_vim_page_keys_ignore_non_scrollable_focus(repo_path, config_env):
             assert app.screen.__class__.__name__ == "TextPrompt"  # still open
             assert int(diff.scroll_offset.y) == y
             await pilot.press("escape")
+            await pilot.pause(0.001)
+            assert app.screen.__class__.__name__ == "Screen"
+
+    run(main())
+
+
+def test_refresh_picks_up_externally_deleted_file(repo_path, config_env):
+    """Regression: an untracked file deleted in another terminal must disappear
+    from the Files panel on manual refresh (r), not linger until restart."""
+    (repo_path / "stale.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" in rows
+
+            # delete the file externally (simulating another terminal)
+            (repo_path / "stale.txt").unlink()
+
+            await pilot.press("r")
+            await pilot.pause(0.1)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" not in rows
+
+    run(main())
+
+
+def test_shift_r_also_refreshes(repo_path, config_env):
+    """Uppercase R (Shift+r) is bound as a refresh alias, matching user expectation."""
+    (repo_path / "stale.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" in rows
+
+            (repo_path / "stale.txt").unlink()
+
+            await pilot.press("R")
+            await pilot.pause(0.1)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" not in rows
+
+    run(main())
+
+
+def test_app_focus_refreshes_files(repo_path, config_env):
+    """Regaining window focus (alt-tab back) refreshes the UI to pick up
+    external changes, so a file deleted elsewhere disappears without pressing r."""
+    (repo_path / "stale.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" in rows
+
+            (repo_path / "stale.txt").unlink()
+
+            # simulate the terminal reporting the app regained focus
+            app.post_message(events.AppFocus())
+            await pilot.pause(0.1)
+            rows = [i.row_text for i in files.children if hasattr(i, "row_text")]
+            assert "stale.txt" not in rows
+
+    run(main())
+
+
+def test_help_screen_is_scrollable(repo_path, config_env):
+    """The help dialog wraps its content in a VerticalScroll so long help
+    text can be scrolled with j/k instead of being cut off."""
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("?")
+            await pilot.pause(0.001)
+            assert app.screen.__class__.__name__ == "HelpScreen"
+            from textual.containers import VerticalScroll
+            scroll = app.screen.query_one("#help-scroll", VerticalScroll)
+            assert scroll is not None
+            # j/k scroll bindings are present on the modal
+            assert any(b.key == "j" for b in app.screen.BINDINGS)
+            assert any(b.key == "k" for b in app.screen.BINDINGS)
+            await pilot.press("q")
             await pilot.pause(0.001)
             assert app.screen.__class__.__name__ == "Screen"
 
