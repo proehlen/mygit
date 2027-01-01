@@ -62,7 +62,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("[1] Files panel", [
         ("arrows/j/k", "move the selected file (Diff panel follows: file vs HEAD)"),
-        ("space", "stage / unstage selected file (stages conflicts as resolved)"),
+        ("space", "stage / unstage selected file (stages conflicts as resolved); the selection then advances to the next file below that needs the same operation, so repeated space sweeps the list"),
         ("a / u", "stage all / unstage all"),
         ("c", "commit (offers to stage all if dirty; reports a clean working tree)"),
         ("enter", "diff file against HEAD"),
@@ -1176,16 +1176,18 @@ class MygitApp(App[None]):
         self.push_screen(TextPrompt(text, default), callback)
 
     # ---------------------------------------------------------------- refresh
-    def refresh_all(self) -> None:
+    def refresh_all(self, *, preserve_selection: bool = False) -> None:
+        """Rebuild all panels. With preserve_selection, the Files and Commits
+        lists keep their highlight on the same row content across the rebuild."""
         branch = self.repo.current_branch
         merging = "yes" if self.repo.is_merging() else "no"
         self.sub_title = (
             f"{self.repo.path}  |  branch: {branch}  |  default: {self.default_branch}"
             f"  |  remote: {self.default_remote}  |  merging: {merging}"
         )
-        self._refresh_files()
+        self._refresh_files(preserve_selection=preserve_selection)
         self._refresh_branches()
-        self._refresh_commits()
+        self._refresh_commits(preserve_selection=preserve_selection)
         # re-derive the diff from the active selection panel's current
         # selection, so background fetches / actions can't leave it stale
         self.update_diff()
@@ -1219,7 +1221,12 @@ class MygitApp(App[None]):
         )
         lv.remove_children()
         icon_mode = self.config.get("file_icons", "nerd")
-        for fs in self.repo.status():
+        # Sort by path only, ignoring the XY status: git's porcelain output
+        # groups staged / unstaged / untracked files, so a file would change
+        # rows every time it is staged or unstaged. A stable order keeps every
+        # row put; the icon and color already show the staged state.
+        statuses = sorted(self.repo.status(), key=lambda fs: fs.path)
+        for fs in statuses:
             icon, style = self._file_glyph(fs.xy, icon_mode)
             text = Text()
             if icon:
@@ -1229,7 +1236,7 @@ class MygitApp(App[None]):
             item.filestatus = fs
             item.row_text = fs.path
             lv.append(item)
-        if not self.repo.status():
+        if not statuses:
             lv.append(ListItem(Label("(working tree clean)", markup=False)))
         if lv.children:
             target = 0
@@ -1277,6 +1284,22 @@ class MygitApp(App[None]):
         else:
             icon, style = "", ""
         return icon, style
+
+    @staticmethod
+    def _toggle_stages(xy: str) -> bool | None:
+        """What Space does to a file with porcelain status XY: True stages it
+        (including marking conflicts resolved), False unstages it, None means
+        Space has no effect on that status."""
+        x, y = xy[0], xy[1]
+        if "U" in xy or xy in ("AA", "DD"):
+            return True
+        if x == "?":
+            return True
+        if x != " ":
+            return False
+        if y in "MD":
+            return True
+        return None
 
     def _refresh_branches(self) -> None:
         lv = self.query_one("#branches", ListView)
@@ -1651,37 +1674,55 @@ class MygitApp(App[None]):
         fs: FileStatus | None = getattr(item, "filestatus", None)
         if fs is None:
             return
-        x, y = fs.xy[0], fs.xy[1]
+        stages = self._toggle_stages(fs.xy)
+        if stages is None:
+            return
         try:
-            if "U" in fs.xy or fs.xy in ("AA", "DD"):
-                self.repo.stage(fs.path)  # mark conflict resolved
-                self._log(f"marked resolved: {fs.path}", "success")
-            elif x == "?":
+            if stages:
                 self.repo.stage(fs.path)
-                self._log(f"staged: {fs.path}", "success")
-            elif x != " ":
+                if "U" in fs.xy or fs.xy in ("AA", "DD"):
+                    self._log(f"marked resolved: {fs.path}", "success")
+                else:
+                    self._log(f"staged: {fs.path}", "success")
+            else:
                 self.repo.unstage(fs.path)
                 self._log(f"unstaged: {fs.path}", "warning")
-            elif y in "MD":
-                self.repo.stage(fs.path)
-                self._log(f"staged: {fs.path}", "success")
         except GitError as exc:
             self._log(f"error: {exc}", "error")
-        self.refresh_all()
+            self.refresh_all(preserve_selection=True)
+            return
+        # Keep the highlight on the same file (the stable path ordering means
+        # it stays on the same row), then advance to the next file below that
+        # the same operation would act on, so repeated Space sweeps the list.
+        self.refresh_all(preserve_selection=True)
+        self._auto_advance_files(stages)
+
+    def _auto_advance_files(self, stages: bool) -> None:
+        """Move the files highlight to the next row below whose Space toggle
+        has the same direction (staging after a stage, unstaging after an
+        unstage). Stays on the current file when no row below matches."""
+        lv = self.query_one("#files", ListView)
+        if lv.index is None:
+            return
+        for i in range(lv.index + 1, len(lv.children)):
+            fs = getattr(lv.children[i], "filestatus", None)
+            if fs is not None and self._toggle_stages(fs.xy) is stages:
+                self._select(lv, i)
+                return
 
     def action_files_stage_all(self) -> None:
         if self._panel() != "files":
             return
         self.repo.stage_all()
         self._log("staged all changes", "success")
-        self.refresh_all()
+        self.refresh_all(preserve_selection=True)
 
     def action_files_unstage_all(self) -> None:
         if self._panel() != "files":
             return
         self.repo.unstage_all()
         self._log("unstaged all changes", "warning")
-        self.refresh_all()
+        self.refresh_all(preserve_selection=True)
 
     def action_files_commit(self) -> None:
         if self._panel() != "files":

@@ -48,7 +48,7 @@ Run the tests with `uv run pytest`.
 | `r` / `R` | global | refresh (also on window focus, if the terminal reports it) |
 | `?` | global | help |
 | `q` | global | quit |
-| `space` | Files | stage / unstage file (stages conflicts as resolved) |
+| `space` | Files | stage / unstage file (stages conflicts as resolved); selection then advances to the next file below needing the same operation, so repeated `space` sweeps the list |
 | `a` / `u` | Files | stage all / unstage all |
 | `c` | Files | commit; if nothing is staged, offer to stage all when dirty or report a clean working tree |
 | `enter` | Files | diff file vs HEAD |
@@ -223,6 +223,11 @@ mode is a **user-level** preference (`file_icons` in
 ```sh
 uv run mygit --set-file-icons ascii     # or: nerd, off
 ```
+
+Files are sorted by path only, not by status, so staging or unstaging a file
+never moves its row — only its glyph and color change. Staging keeps the
+selection on the same file and then advances to the next file below that needs
+the same operation, making repeated `space` presses sweep through the list.
 
 ## Merge behavior
 
