@@ -1138,7 +1138,7 @@ def test_navigating_files_live_updates_diff(repo_path, config_env):
             files = app.query_one("#files", ListView)
             statuses = app.repo.status()
             assert len(statuses) == 2
-            assert [i.row_text for i in files.children] == [s.path for s in statuses]
+            assert [i.row_text for i in files.children] == sorted(s.path for s in statuses)
             assert app.focused.id == "files"
             # startup diff follows the focused Files panel: the selected file
             assert app.query_one("#diffpanel").border_title == (
@@ -1496,6 +1496,165 @@ def test_files_panel_icons_off(repo_path, config_env):
             assert not label.spans
 
     run(main())
+
+
+def test_files_sorted_by_path_not_status(repo_path, config_env):
+    """Rows follow path order only: git's porcelain output groups staged /
+    unstaged / untracked files, which would move rows as files are staged."""
+    (repo_path / "a.txt").write_text("changed\n")  # unstaged modification
+    (repo_path / "alpha.txt").write_text("new\n")  # untracked
+    (repo_path / "zeta.txt").write_text("new\n")
+    git(repo_path, "add", "zeta.txt")  # staged addition
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            files = app.query_one("#files", ListView)
+            # git status order would be zeta.txt (staged), a.txt (unstaged),
+            # alpha.txt (untracked); the panel sorts purely by path
+            assert [i.row_text for i in files.children] == [
+                "a.txt",
+                "alpha.txt",
+                "zeta.txt",
+            ]
+
+    run(main())
+
+
+def test_staging_sweeps_with_repeated_space(repo_path, config_env):
+    """Staging keeps every row put, never resets the selection to the top, and
+    advances to the next file below that still needs staging."""
+    (repo_path / "a.txt").write_text("changed\n")  # unstaged modification
+    (repo_path / "b.txt").write_text("new\n")  # untracked
+    (repo_path / "c.txt").write_text("new\n")  # untracked
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("1")  # focus Files
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children]
+            assert rows == ["a.txt", "b.txt", "c.txt"]
+            assert files.index == 0
+
+            await pilot.press("space")  # stage a.txt -> advance to b.txt
+            await pilot.pause(0.1)
+            assert [i.row_text for i in files.children] == rows  # rows never move
+            assert files.index == 1
+            assert files.highlighted_child.row_text == "b.txt"
+            staged = git(repo_path, "diff", "--cached", "--name-only").stdout.splitlines()
+            assert staged == ["a.txt"]
+            # the Diff panel follows the auto-advanced selection
+            assert app.query_one("#diffpanel").border_title == (
+                "[4] Diff: file b.txt vs HEAD"
+            )
+
+            await pilot.press("space")  # stage b.txt -> advance to c.txt
+            await pilot.pause(0.1)
+            assert files.index == 2
+            assert files.highlighted_child.row_text == "c.txt"
+
+            await pilot.press("space")  # stage c.txt -> nothing below: stay put
+            await pilot.pause(0.1)
+            assert files.index == 2
+            assert files.highlighted_child.row_text == "c.txt"
+            assert [i.row_text for i in files.children] == rows
+            staged = git(repo_path, "diff", "--cached", "--name-only").stdout.splitlines()
+            assert staged == ["a.txt", "b.txt", "c.txt"]
+            status = git(repo_path, "status", "--porcelain").stdout.splitlines()
+            assert status == ["M  a.txt", "A  b.txt", "A  c.txt"]
+
+    run(main())
+
+
+def test_unstaging_sweeps_with_repeated_space(repo_path, config_env):
+    """Symmetrically, unstaging advances to the next staged file below."""
+    (repo_path / "a.txt").write_text("changed\n")
+    (repo_path / "b.txt").write_text("new\n")
+    (repo_path / "c.txt").write_text("new\n")
+    git(repo_path, "add", "-A")  # everything staged
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("1")  # focus Files
+            files = app.query_one("#files", ListView)
+            rows = [i.row_text for i in files.children]
+            assert rows == ["a.txt", "b.txt", "c.txt"]
+
+            await pilot.press("space")  # unstage a.txt -> advance to b.txt
+            await pilot.pause(0.1)
+            assert files.index == 1
+            assert files.highlighted_child.row_text == "b.txt"
+            assert [i.row_text for i in files.children] == rows
+
+            await pilot.press("space")  # unstage b.txt -> advance to c.txt
+            await pilot.pause(0.1)
+            assert files.index == 2
+            assert files.highlighted_child.row_text == "c.txt"
+
+            await pilot.press("space")  # unstage c.txt -> nothing below: stay
+            await pilot.pause(0.1)
+            assert files.index == 2
+            assert files.highlighted_child.row_text == "c.txt"
+            assert [i.row_text for i in files.children] == rows
+            assert git(repo_path, "diff", "--cached", "--name-only").stdout == ""
+            status = git(repo_path, "status", "--porcelain").stdout.splitlines()
+            assert status == [" M a.txt", "?? b.txt", "?? c.txt"]
+
+    run(main())
+
+
+def test_stage_all_and_unstage_all_preserve_selection(repo_path, config_env):
+    """a / u rebuild the list but keep the highlight on the same file."""
+    (repo_path / "a.txt").write_text("changed\n")
+    (repo_path / "b.txt").write_text("new\n")
+    (repo_path / "c.txt").write_text("new\n")
+
+    async def main():
+        app = MygitApp(str(repo_path))
+        async with app.run_test() as pilot:
+            await pilot.pause(0.001)
+            await pilot.press("1")  # focus Files
+            files = app.query_one("#files", ListView)
+            await pilot.press("j")  # select b.txt
+            await pilot.pause(0.001)
+            assert files.highlighted_child.row_text == "b.txt"
+
+            await pilot.press("a")  # stage all
+            await pilot.pause(0.1)
+            assert files.index == 1
+            assert files.highlighted_child.row_text == "b.txt"
+            staged = git(repo_path, "diff", "--cached", "--name-only").stdout.splitlines()
+            assert staged == ["a.txt", "b.txt", "c.txt"]
+
+            await pilot.press("u")  # unstage all
+            await pilot.pause(0.1)
+            assert files.index == 1
+            assert files.highlighted_child.row_text == "b.txt"
+            assert git(repo_path, "diff", "--cached", "--name-only").stdout == ""
+
+    run(main())
+
+
+def test_toggle_stages_predicate():
+    """Space stages unstaged/untracked/conflicted files, unstages staged ones,
+    and is a no-op for statuses it does not handle (e.g. unstaged typechange)."""
+    ts = MygitApp._toggle_stages
+    assert ts("??") is True  # untracked
+    assert ts(" M") is True  # unstaged modification
+    assert ts(" D") is True  # unstaged deletion
+    assert ts("UU") is True  # conflict: staging marks it resolved
+    assert ts("AA") is True
+    assert ts("DD") is True
+    assert ts("M ") is False  # staged modification
+    assert ts("A ") is False  # staged addition
+    assert ts("MM") is False  # staged + unstaged: space unstages
+    assert ts("T ") is False  # staged typechange
+    assert ts(" T") is None  # unstaged typechange: no-op
 
 
 def test_ctrl_z_suspends_app(repo_path, config_env, monkeypatch):
